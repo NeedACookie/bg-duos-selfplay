@@ -438,12 +438,12 @@ pub enum Player {
 pub fn play_recorded(g: &mut Game, players: &mut [Player]) -> (Vec<(Sample, f32)>, Vec<u8>) {
     let mut legal = Vec::new();
     while !g.over() && g.turn < crate::game::MAX_TURNS {
-        for s in g.begin_turn() {
-            match &mut players[s] {
-                Player::Value(b) => g.recruit(s, b, &mut legal),
-                Player::Other(b) => g.recruit(s, b.as_mut(), &mut legal),
-            }
-        }
+        let living = g.begin_turn();
+        let mut bs: Vec<&mut dyn Bot> = players.iter_mut().map(|p| match p {
+            Player::Value(b) => b as &mut dyn Bot,
+            Player::Other(b) => b.as_mut(),
+        }).collect();
+        g.recruit_seats(&living, &mut bs, &mut legal);
         g.end_turn();
     }
     g.finish();

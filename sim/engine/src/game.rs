@@ -404,14 +404,13 @@ impl<'a> Game<'a> {
         }
     }
 
-    /// Play one full turn: recruit for every living seat (seats act in turn order, each
-    /// until it ends its turn), then the combats. `bots[seat]` chooses for each seat.
+    /// Play one full turn: every living seat recruits (interleaved, see `recruit_seats`),
+    /// then the combats. `bots[seat]` chooses for each seat.
     pub fn play_turn(&mut self, bots: &mut [Box<dyn Bot>]) {
         let living = self.begin_turn();
         let mut legal = Vec::new();
-        for s in living {
-            self.recruit(s, bots[s].as_mut(), &mut legal);
-        }
+        let mut bs: Vec<&mut (dyn Bot + 'static)> = bots.iter_mut().map(|b| b.as_mut()).collect();
+        self.recruit_seats(&living, &mut bs, &mut legal);
         self.end_turn();
     }
 
@@ -444,25 +443,67 @@ impl<'a> Game<'a> {
         (0..self.seats.len()).filter(|&s| self.teams[self.seats[s].team].alive() && !self.seats[s].done).collect()
     }
 
-    /// Let `bot` play seat `s`'s recruit phase until it ends its turn.
+    /// Let `bot` play seat `s`'s recruit phase until it ends its turn (the other seats
+    /// don't act meanwhile; planning copies and tests use this).
     pub fn recruit(&mut self, s: usize, bot: &mut dyn Bot, legal: &mut Vec<Action>) {
-        while !self.seats[s].done {
-            let seat = &mut self.seats[s];
-            seat.gold += std::mem::take(&mut seat.bank);
-            if self.seats[s].actions >= MAX_ACTIONS && self.seats[s].discover.is_empty() {
-                self.apply(s, Action::EndTurn);
-                break;
-            }
+        if self.seats[s].done {
+            bot.turn_done(self, s);
+            return;
+        }
+        while self.recruit_step(s, bot, legal) {}
+    }
+
+    /// One action of seat `s`'s recruit phase. Returns false once its turn is over (then
+    /// `bot.turn_done` has been called), or if it already was.
+    pub fn recruit_step(&mut self, s: usize, bot: &mut dyn Bot, legal: &mut Vec<Action>) -> bool {
+        if self.seats[s].done {
+            return false;
+        }
+        let seat = &mut self.seats[s];
+        seat.gold += std::mem::take(&mut seat.bank);
+        if self.seats[s].actions >= MAX_ACTIONS && self.seats[s].discover.is_empty() {
+            self.apply(s, Action::EndTurn);
+        } else {
             self.legal(s, legal);
             let a = bot.act(self, s, legal);
             debug_assert!(legal.contains(&a), "illegal action {a:?}");
-            if !legal.contains(&a) {
-                self.apply(s, Action::EndTurn);
-                break;
-            }
-            self.apply(s, a);
+            self.apply(s, if legal.contains(&a) { a } else { Action::EndTurn });
         }
-        bot.turn_done(self, s);
+        if self.seats[s].done {
+            bot.turn_done(self, s);
+            return false;
+        }
+        true
+    }
+
+    /// The recruit phase of `seats` (`bots` indexed by seat number), interleaved: one
+    /// action per seat in turn, the starting seat rotating each turn, until all have ended
+    /// their turns. In the real game everyone shops at the same time, so a Pass can be used
+    /// by the teammate in the same turn in either direction; recruiting one seat after the
+    /// other would let only the later seat use it (and give earlier seats the first pick of
+    /// the shared pool).
+    pub fn recruit_seats<'b>(&mut self, seats: &[usize], bots: &mut [&mut (dyn Bot + 'b)], legal: &mut Vec<Action>) {
+        let n = seats.len();
+        if n == 0 {
+            return;
+        }
+        let mut active: Vec<bool> = seats.iter().map(|_| true).collect();
+        for (i, &s) in seats.iter().enumerate() {
+            if self.seats[s].done {
+                bots[s].turn_done(self, s);
+                active[i] = false;
+            }
+        }
+        let start = self.turn as usize % n;
+        while active.iter().any(|&a| a) {
+            for k in 0..n {
+                let i = (start + k) % n;
+                if active[i] {
+                    let s = seats[i];
+                    active[i] = self.recruit_step(s, &mut *bots[s], legal);
+                }
+            }
+        }
     }
 
     /// After recruiting: shop self-damage, then the combats.

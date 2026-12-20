@@ -470,15 +470,14 @@ pub fn play_out(g: &Game, seat: usize, first: Option<Action>, net: &std::sync::A
     if let Some(a) = first {
         g1.apply(seat, a);
     }
-    g1.recruit(seat, &mut bots[seat] as &mut dyn Bot, &mut legal);
-    for s in g1.waiting_seats() {
-        g1.recruit(s, &mut bots[s] as &mut dyn Bot, &mut legal);
-    }
+    // the rest of this turn: `seat` and everyone still shopping, interleaved
+    let waiting = g1.waiting_seats();
+    let mut bs: Vec<&mut dyn Bot> = bots.iter_mut().map(|b| b as &mut dyn Bot).collect();
+    g1.recruit_seats(&waiting, &mut bs, &mut legal);
     g1.end_turn();
     while !g1.over() && g1.turn < crate::game::MAX_TURNS {
-        for s in g1.begin_turn() {
-            g1.recruit(s, &mut bots[s] as &mut dyn Bot, &mut legal);
-        }
+        let living = g1.begin_turn();
+        g1.recruit_seats(&living, &mut bs, &mut legal);
         g1.end_turn();
     }
     g1.finish();

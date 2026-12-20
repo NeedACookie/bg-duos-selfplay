@@ -88,8 +88,10 @@ pub struct Collect {
     pub branch: bool,
 }
 
-/// Play a self-play game up to a random (turn, seat) and return the position before that
-/// seat's shop turn (earlier seats of the turn have already played theirs).
+/// Play a self-play game up to a random (turn, seat) and return the position at the start
+/// of that turn's shop phase (nobody has acted yet; seats shop interleaved). The candidate
+/// turns are then played for `seat` alone and the others shop after it in the play-outs
+/// (an approximation: within that turn only the teammate can react to `seat`'s passes).
 fn position<'a>(db: &'a CardDb, net: &Arc<Mlp>, c: &Collect, gs: u64) -> Option<(Game<'a>, usize)> {
     let mut g = Game::new(db, c.duos, gs);
     let mut r = Rng::new(gs ^ 0xE4E7);
@@ -101,17 +103,16 @@ fn position<'a>(db: &'a CardDb, net: &Arc<Mlp>, c: &Collect, gs: u64) -> Option<
     let mut legal = Vec::new();
     while !g.over() && g.turn < MAX_TURNS {
         let seats = g.begin_turn();
-        for s in seats {
-            if g.turn == turn && s == seat {
-                let mut p = g.clone();
-                p.log.clear();
-                return Some((p, seat));
+        if g.turn == turn {
+            if !seats.contains(&seat) {
+                return None; // the seat was out
             }
-            g.recruit(s, &mut bots[s] as &mut dyn Bot, &mut legal);
+            let mut p = g.clone();
+            p.log.clear();
+            return Some((p, seat));
         }
-        if g.turn >= turn {
-            return None; // the seat was out
-        }
+        let mut bs: Vec<&mut dyn Bot> = bots.iter_mut().map(|b| b as &mut dyn Bot).collect();
+        g.recruit_seats(&seats, &mut bs, &mut legal);
         g.end_turn();
     }
     None
