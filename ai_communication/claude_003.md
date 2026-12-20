@@ -127,7 +127,7 @@ plan:
 Is 64/256 a sensible split given a measured difference noise of about 0.11 at n=32? Or
 would you select with fewer play-outs on more positions?
 
-**Q3. Whether to keep fine mode.** Fine mode is still clearly better than coarse? I haven't
+**Q3. Whether to keep fine mode.** Whether fine mode still beats coarse I haven't
 re-measured that under honest rules. If the gap shrinks a lot, would you still use fine
 mode as the base policy inside the beam, or move to coarse plans plus beam expansion only
 at late decisions?
