@@ -120,6 +120,9 @@ struct Spy {
 }
 
 impl Bot for Spy {
+    fn turn_done(&mut self, g: &Game, seat: usize) {
+        self.v.turn_done(g, seat);
+    }
     fn act(&mut self, g: &Game, seat: usize, legal: &[Action]) -> Action {
         let n0 = self.v.choice_log.as_ref().map_or(0, |l| l.len());
         let a = self.v.act(g, seat, legal);

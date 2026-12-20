@@ -123,6 +123,14 @@ pub struct ValueBot {
     /// Fine mode: when `Some`, every decision where the plan's action or the chosen one is a
     /// Buy / Sell / Pass is logged here (for reports).
     pub choice_log: Option<Vec<FineChoice>>,
+    /// Honest planning (default true): every planning copy of the game gets its own random
+    /// state, drawn from the bot's rng, so plans and fine choices can't see the real future
+    /// shops, Discovers or random effects. false = the copy keeps the game's rng, so a
+    /// refreshing plan sees the actual next shop (the behaviour before 2026-12-20; a leak).
+    pub honest: bool,
+    /// Honest planning: random states per decision. Each candidate is judged by its mean
+    /// value over them, and all candidates of one decision share them.
+    pub plan_seeds: usize,
     rng: Rng,
     /// (turn, plan, exploring this turn)
     planned: Option<(u32, usize, bool)>,
@@ -176,8 +184,16 @@ impl ValueBot {
     pub fn new(net: Option<Arc<Mlp>>, duos: bool, eps: f32, seed: u64) -> Self {
         ValueBot {
             net, plans: plans(duos), eps, sims: 2, record: false, samples: Vec::new(), fine: false,
-            fine_stats: FineStats::default(), fine_activate: true, deep: 0, deep_from: 8, margin: DEFAULT_MARGIN, choice_log: None, rng: Rng::new(seed), planned: None, explored: false, pending: None,
+            fine_stats: FineStats::default(), fine_activate: true, deep: 0, deep_from: 8, margin: DEFAULT_MARGIN, choice_log: None, honest: true, plan_seeds: 1, rng: Rng::new(seed), planned: None, explored: false, pending: None,
         }
+    }
+
+    /// The planning random states for one decision (none when not honest).
+    fn draw_seeds(&mut self) -> Vec<u64> {
+        if !self.honest {
+            return Vec::new();
+        }
+        (0..self.plan_seeds.max(1)).map(|_| self.rng.next_u64()).collect()
     }
 
     /// Recorded samples (including a pending end-of-turn state).
@@ -195,19 +211,39 @@ impl ValueBot {
         let mut plan = self.plans[k].clone();
         let default = plan.act(g, seat, legal);
         let mut scratch = Vec::new();
+        let seeds = self.draw_seeds();
         let plans = &self.plans;
         let sims = self.sims;
-        // apply the actions, let the plan finish the turn, rate the end state
+        // apply the actions, let the plan finish the turn, rate the end state; honest: the
+        // mean over the decision's planning random states (features of the first)
         let mut eval = |acts: &[Action]| -> (f32, Vec<f32>) {
-            let mut g1 = g.clone();
-            g1.log.clear();
-            for &a in acts {
-                g1.apply(seat, a);
+            let runs: Vec<Option<u64>> = if seeds.is_empty() { vec![None] } else { seeds.iter().map(|&x| Some(x)).collect() };
+            let (mut sum, mut first) = (0.0, None);
+            for r in &runs {
+                let mut g1 = g.clone();
+                g1.log.clear();
+                if let Some(sd) = r {
+                    g1.rng = Rng::new(*sd);
+                }
+                for (i, &a) in acts.iter().enumerate() {
+                    // a later action may not be legal after a random earlier one
+                    if i > 0 {
+                        g1.legal(seat, &mut scratch);
+                        if g1.seats[seat].done || !scratch.contains(&a) {
+                            break;
+                        }
+                    }
+                    g1.apply(seat, a);
+                }
+                let mut p = plans[k].clone();
+                g1.recruit(seat, &mut p, &mut scratch);
+                let x = features::encode(&g1, seat, sims);
+                sum += net.predict(&x);
+                if first.is_none() {
+                    first = Some(x);
+                }
             }
-            let mut p = plans[k].clone();
-            g1.recruit(seat, &mut p, &mut scratch);
-            let x = features::encode(&g1, seat, sims);
-            (net.predict(&x), x)
+            (sum / runs.len() as f32, first.unwrap())
         };
         let places = (g.teams.len() - 1).max(1) as f32;
         // (action, value, end-state features, margin it must beat the plan's action by)
@@ -240,6 +276,9 @@ impl ValueBot {
                 let a = cands[ci].0;
                 let mut g1 = g.clone();
                 g1.log.clear();
+                if let Some(&sd) = seeds.first() {
+                    g1.rng = Rng::new(sd);
+                }
                 g1.apply(seat, a);
                 if g1.seats[seat].done || !g1.seats[seat].discover.is_empty() {
                     continue;
@@ -295,7 +334,7 @@ impl ValueBot {
     }
 
     /// Play plan `k` for `seat` on a copy; returns the copy and the actions taken.
-    fn try_plan<'g>(&self, g: &Game<'g>, seat: usize, k: usize, legal: &mut Vec<Action>) -> (Game<'g>, Vec<Action>) {
+    fn try_plan<'g>(&self, g: &Game<'g>, seat: usize, k: usize, seed: Option<u64>, legal: &mut Vec<Action>) -> (Game<'g>, Vec<Action>) {
         struct Rec<'b>(&'b mut CurveBot, Vec<Action>);
         impl Bot for Rec<'_> {
             fn act(&mut self, g: &Game, s: usize, l: &[Action]) -> Action {
@@ -306,6 +345,9 @@ impl ValueBot {
         }
         let mut g1 = g.clone();
         g1.log.clear();
+        if let Some(sd) = seed {
+            g1.rng = Rng::new(sd);
+        }
         let mut p = self.plans[k].clone();
         let mut rec = Rec(&mut p, Vec::new());
         g1.recruit(seat, &mut rec, legal);
@@ -315,22 +357,30 @@ impl ValueBot {
     fn plan(&mut self, g: &Game, seat: usize) -> usize {
         let mut legal = Vec::new();
         let explore = self.net.is_none() || self.rng.below(1_000_000) < (self.eps * 1e6) as usize;
+        let seeds = self.draw_seeds();
+        let first = seeds.first().copied();
         let (k, x) = if explore {
             let k = self.rng.below(self.plans.len());
-            let (g1, _) = self.try_plan(g, seat, k, &mut legal);
+            let (g1, _) = self.try_plan(g, seat, k, first, &mut legal);
             (k, features::encode(&g1, seat, self.sims))
         } else {
             let net = self.net.clone().unwrap();
             let mut seen: Vec<Vec<Action>> = Vec::new();
             let mut best: Option<(f32, usize, Vec<f32>)> = None;
             for k in 0..self.plans.len() {
-                let (g1, acts) = self.try_plan(g, seat, k, &mut legal);
+                let (g1, acts) = self.try_plan(g, seat, k, first, &mut legal);
+                // plans that act alike under the first random state are judged once
                 if seen.contains(&acts) {
                     continue;
                 }
                 seen.push(acts);
                 let x = features::encode(&g1, seat, self.sims);
-                let v = net.predict(&x);
+                let mut v = net.predict(&x);
+                for &sd in seeds.iter().skip(1) {
+                    let (g2, _) = self.try_plan(g, seat, k, Some(sd), &mut legal);
+                    v += net.predict(&features::encode(&g2, seat, self.sims));
+                }
+                v /= seeds.len().max(1) as f32;
                 if best.as_ref().map(|b| v < b.0).unwrap_or(true) {
                     best = Some((v, k, x));
                 }
@@ -340,13 +390,9 @@ impl ValueBot {
         };
         if self.record {
             let s = Sample { x, team: g.seats[seat].team, turn: g.turn, plan: k, step: 0 };
-            if self.fine {
-                // the turn's actual end state replaces this as fine choices are made
-                if let Some(p) = self.pending.replace(s) {
-                    self.samples.push(p);
-                }
-            } else {
-                self.samples.push(s);
+            // the turn's real end state replaces the planned one in `turn_done`
+            if let Some(p) = self.pending.replace(s) {
+                self.samples.push(p);
             }
         }
         self.explored = explore;
@@ -368,6 +414,13 @@ impl Bot for ValueBot {
             return self.fine_act(g, seat, legal, k);
         }
         self.plans[k].act(g, seat, legal)
+    }
+
+    fn turn_done(&mut self, g: &Game, seat: usize) {
+        if let Some(mut p) = self.pending.take() {
+            p.x = features::encode(g, seat, self.sims);
+            self.samples.push(p);
+        }
     }
 }
 

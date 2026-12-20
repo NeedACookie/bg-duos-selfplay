@@ -34,6 +34,8 @@ pub const MAX_TURNS: u32 = 60;
 pub trait Bot {
     /// Pick one of `legal` (never empty) for `seat`.
     fn act(&mut self, g: &Game, seat: usize, legal: &[Action]) -> Action;
+    /// Called once `seat`'s recruit turn is over (after its EndTurn), with the real state.
+    fn turn_done(&mut self, _g: &Game, _seat: usize) {}
 }
 
 #[derive(Clone)]
@@ -435,6 +437,7 @@ impl<'a> Game<'a> {
             }
             self.apply(s, a);
         }
+        bot.turn_done(self, s);
     }
 
     /// After recruiting: shop self-damage, then the combats.

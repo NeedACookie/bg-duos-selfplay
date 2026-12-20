@@ -159,6 +159,9 @@ fn fine_mode_plays_legal_games_and_records_each_turns_end_state() {
             assert!(legal.contains(&a));
             a
         }
+        fn turn_done(&mut self, g: &Game, seat: usize) {
+            self.0.turn_done(g, seat);
+        }
     }
     let net = Arc::new(Mlp::new(&[features::N, 16, 1], 8));
     for duos in [true, false] {
@@ -232,4 +235,53 @@ fn fine_mode_logs_its_card_choices() {
     let logged: usize = bots.iter().map(|b| b.0.choice_log.as_ref().unwrap().len()).sum();
     let overrides: usize = bots.iter().map(|b| b.0.choice_log.as_ref().unwrap().iter().filter(|c| c.chosen != c.default).count()).sum();
     assert!(logged > 100 && overrides > 0, "{logged} logged, {overrides} overrides");
+}
+
+#[test]
+fn honest_planning_ignores_the_games_hidden_random_state() {
+    // Astra's test A: two copies of a position that differ only in the game's rng (the future
+    // shops, Discovers, random effects). An honest bot with the same seed chooses the same
+    // first action and plan in both; the leaky mode (planning copies keep the game's rng)
+    // must differ somewhere, else this test couldn't catch the leak.
+    // (Tests B/C, "planning doesn't change the real game", hold by type: `act` gets `&Game`.)
+    let net = Arc::new(Mlp::new(&[features::N, 16, 1], 8));
+    let mut positions = Vec::new();
+    for seed in 0..6u64 {
+        let mut g = Game::new(db(), true, 300 + seed);
+        let mut bots: Vec<CurveBot> = (0..g.seats.len()).map(|_| CurveBot::standard()).collect();
+        let mut legal = Vec::new();
+        while !g.over() && g.turn < 22 {
+            for s in g.begin_turn() {
+                if s == 0 && g.turn >= 5 && g.seats[0].discover.is_empty() {
+                    positions.push(g.clone());
+                }
+                g.recruit(s, &mut bots[s], &mut legal);
+            }
+            g.end_turn();
+        }
+    }
+    assert!(positions.len() > 20);
+    let mut leaky_differs = 0;
+    for (i, p) in positions.iter().enumerate() {
+        let mut other = p.clone();
+        other.rng = Rng::new(0xDEAD ^ i as u64);
+        let mut legal = Vec::new();
+        p.clone().legal(0, &mut legal);
+        for honest in [true, false] {
+            let pick = |g: &Game| {
+                let mut b = ValueBot::new(Some(net.clone()), true, 0.0, 77 + i as u64);
+                b.fine = true;
+                b.honest = honest;
+                b.plan_seeds = 2;
+                b.act(g, 0, &legal)
+            };
+            let (a, b) = (pick(p), pick(&other));
+            if honest {
+                assert_eq!(a, b, "position {i}: honest choice depends on the hidden rng");
+            } else if a != b {
+                leaky_differs += 1;
+            }
+        }
+    }
+    assert!(leaky_differs > 0, "the leak check is not sensitive: leaky choices never differed");
 }

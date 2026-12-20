@@ -2,7 +2,8 @@
 //! Gold) and the curve bot, in the same Duos lobbies.
 //!     cargo run --release --example versus -- net=<a.json>,<b.json>[:fine][,...] [lobbies=3000] [seed=5]
 //! `:fine:noact`: fine mode without judging Activate abilities. `…:nocarry` (last): without
-//! the carry plans.
+//! the carry plans. `…:leak` (after `:nocarry`, before `:eff=`): planning copies keep the
+//! game's rng, i.e. the bot sees the real next shops (the pre-2026-12-20 behaviour).
 //! `:fine` after a path: that network also judges single Buy / Sell / Pass choices
 //! (value.rs fine mode, default margins).
 use bgsim::bots::CurveBot;
@@ -21,15 +22,17 @@ fn main() {
     let mut entrants: Vec<Entrant> = get("net").expect("net=a,b").split(',').map(|spec| {
         // `:eff=X` (last): CurveBot.effect for all plans
         let (spec, eff) = match spec.rsplit_once(":eff=") { Some((p, x)) => (p, x.parse::<f32>().unwrap_or(0.0)), None => (spec, bgsim::value::EFFECT) };
+        let (spec, leak) = match spec.strip_suffix(":leak") { Some(p) => (p, true), None => (spec, false) };
         let (spec, no_carry) = match spec.strip_suffix(":nocarry") { Some(p) => (p, true), None => (spec, false) };
         let (spec, no_act) = match spec.strip_suffix(":noact") { Some(p) => (p, true), None => (spec, false) };
         let (p, fine) = match spec.strip_suffix(":fine") { Some(p) => (p, true), None => (spec, false) };
         let net = Arc::new(features::fit_network(Mlp::load(std::path::Path::new(p)).expect("network file"), &db));
-        let name = std::path::Path::new(p).file_stem().unwrap().to_string_lossy().to_string() + if fine { " fine" } else { "" } + if no_act { " (no Activate)" } else { "" } + if no_carry { " (no carry)" } else { "" } + &if eff != bgsim::value::EFFECT { format!(" eff {eff}") } else { String::new() };
+        let name = std::path::Path::new(p).file_stem().unwrap().to_string_lossy().to_string() + if fine { " fine" } else { "" } + if no_act { " (no Activate)" } else { "" } + if no_carry { " (no carry)" } else { "" } + if leak { " LEAK" } else { "" } + &if eff != bgsim::value::EFFECT { format!(" eff {eff}") } else { String::new() };
         Entrant { name, make: Box::new(move |s| {
             let mut b = ValueBot::new(Some(net.clone()), true, 0.0, s);
             b.fine = fine;
             b.fine_activate = !no_act;
+            b.honest = !leak;
             if no_carry {
                 b.plans.retain(|p| !p.carry);
             }
