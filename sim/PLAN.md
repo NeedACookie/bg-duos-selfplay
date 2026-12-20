@@ -2303,3 +2303,14 @@ Steps after a patch:
   expert4_w0 2.054, expert3 2.066, expert4_both 2.173. No significant gain: expert3
   stays the default; expert iteration with fixed plans has stalled. Next: policy plus
   within-turn search, synergy features. Runs paused at the user's request.
+- 2026-12-20: information leaks fixed (branch `rng-honest`; from the Astra review).
+  - Fact (code): ValueBot's planning copies kept the game's rng (future shops visible), and
+    the features used opponents' current boards. Now: per-decision planning seeds
+    (`ValueBot.honest`, `plan_seeds`), last-seen aged opponent boards (`Team::seen`,
+    `features::encode_with`), training samples from the real end state (`Bot::turn_done`).
+  - Tests: honest choices don't depend on the game's rng (leaky ones do); honest features
+    don't change when opponents' current boards change. 198 tests pass.
+  - `versus` prints paired per-lobby differences with SE; `…:leak` = old behaviour.
+  - First check (60 lobbies, measured): leaky expert3 fine 0.94 ± 0.17 places better than
+    honest. Earlier ValueBot results are provisional until re-measured.
+

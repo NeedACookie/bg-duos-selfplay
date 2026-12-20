@@ -191,12 +191,21 @@ Latest (expert3 fine + carry + effect 3):
 
 ## 7. Open problems (most valuable first, my judgement)
 
-- **0. Search sees future random events (found 2026-12-20 from Astra's review; fact from code,
-  not yet fixed).** `ValueBot` evaluates plans and fine actions on `g.clone()` copies
-  (value.rs lines 202/241/307) that keep the game's rng, so a refreshing plan sees the
-  real next shop (also Discovers and random spells). Arena strengths and `realturns` favour
-  the bot by an unknown amount. Fix first: reseed each evaluation copy, average over K=2–4
-  shared seeds per decision, then re-measure arena and `realturns`.
+- **0. Information leaks (found 2026-12-20 with Astra; FIXED in branch `rng-honest`,
+  commits 0a117ec and 6b23dcf; re-measurement pending).**
+  - Planning copies kept the game's rng, so plans and fine choices saw the real next
+    shops, Discovers and random effects. Now `ValueBot.honest` (default true) gives each
+    decision `plan_seeds` (default 1) random states from the bot's own rng.
+  - The features used opponents' current boards. Now `Team::seen` holds the warbands met
+    in combat, aged by `AGE_GROWTH` per round (`features::encode_with`).
+  - `honest = false` / `versus …:leak` restores both leaks, for comparison.
+  - Training samples are now the real end-of-turn state (`Bot::turn_done`).
+  - First check (60 lobbies, measured): leaky expert3 fine places 0.94 ± 0.17 better
+    than honest expert3 fine. **All earlier ValueBot arena numbers, realturns results and
+    expert targets include this leak**; treat them as provisional.
+  - Still privileged (documented, not fixed): planning shops are drawn from the real
+    pool, which reflects opponents' cards; both opposing warbands count as seen even if
+    only one fought.
 
 1. **Synergy-aware decisions.** Fixed scripted plans plus one-step network judgement
    can't find multi-step combo lines or know which engine pieces to keep. Options:
@@ -219,25 +228,22 @@ Latest (expert3 fine + carry + effect 3):
 5. Hand-tuned scripted values (`spell_value`, `activate_value`, flat constants) don't
    scale with late-game stats; Ball of Minions was one such case, now fixed.
 
-## 8. Running and next steps (updated 2026-12-20, late evening)
+## 8. Running and next steps (updated 2026-12-20, night)
 
-- **Paused at the user's request: no jobs running.** Resume only when asked.
-- Last round (seed5 data, carry + effect 3, from expert3) is finished:
-  - `groups_seed5_carry.json`: 3,646 positions; spread 0.141, noise 0.113.
-  - `expert4_w0_epochs3.json` (seed5 only) and `expert4_both.json` (seed4 + seed5);
-    offline no change.
-  - Arena, fine mode, 20,000 lobbies, seed 113 (`versus_expert4.log`, measured):
-    expert4_w0 2.054 ±0.013, expert3 2.066 ±0.013, expert4_both 2.173 ±0.013, curve 3.706.
-  - expert4_w0 vs expert3 is within noise, so **expert3 stays the default** and the
-    expert-iteration loop is confirmed stalled (three rounds, no gain after the first).
-- Next when resumed: fix problem 0 (§7, rng leak), then problem 1 (§7), a policy plus within-turn search instead of fixed
-  plans, and synergy-aware features. Measure with `versus` (fine, 20k lobbies) and
-  `realturns` rounds 10+.
-- Archive size (measured): `git archive` of HEAD is 66 MB; without `power.log.gz`
-  23 MB; also without `sim/data/expert/groups_*`, `sim/data/cards/`, `sim/data/league/`
-  13 MB.
-- Second opinion: `ai_communication/` (astra_001 review, claude_001 reply with
-  questions; Astra's answer expected in astra_002.md).
+- Public repo: https://github.com/NeedACookie/bg-duos-selfplay (code, docs, networks; no
+  personal data or client files; see `.gitignore`). The old full history is the local
+  branch `private-history`; never push it.
+- Work branch `rng-honest` (priority 0 from the Astra discussion): honest planning,
+  honest features, paired SE in `versus` (done, 198 tests pass).
+- Next measurements (need the user's go-ahead for long runs; run with `nice`):
+  1. `versus` honest vs leaky expert3 fine, 20k lobbies: size of the leak.
+  2. honest expert3 / expert4_w0 / expert1 / gen4, all fine, 20k lobbies: the real ranking.
+  3. `realturns` with honest bots (bot turn and play-outs).
+- Then: Astra's diagnostic (§4 of astra_002: B, N_old, N_exp, R_old, R_exp on fresh
+  seeds; 20–30 late positions first) with a width-4 depth-6 diverse beam; recompute the
+  "30% ranking capture" on fresh seeds.
+- The public tree is 18 MB unpacked (measured).
+- Discussion with Astra: `ai_communication/` (astra_001/002, claude_001/002).
 
 ## 9. How to work here effectively
 
