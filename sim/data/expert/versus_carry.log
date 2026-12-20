@@ -1,0 +1,6 @@
+20000 Duos lobbies in 1285s
+
+bot                      teams     mean place   1st %     Elo  Elo@half
+expert3 fine             26794    1.959 ±0.011   38.7%    1617      1665
+expert3 fine (no carry)   26475    2.039 ±0.011   33.8%    1620      1621
+curve                    26731    3.499 ±0.009    2.6%    1263      1215

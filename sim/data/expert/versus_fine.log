@@ -1,0 +1,7 @@
+20000 Duos lobbies in 1372s
+
+bot                      teams     mean place   1st %     Elo  Elo@half
+expert_sw_w0_epochs3 fine   20000    2.074 ±0.013   33.0%    1610      1572
+expert1 fine             20000    2.103 ±0.013   32.6%    1571      1607
+gen4 fine                20000    2.176 ±0.014   32.2%    1563      1596
+curve                    20000    3.647 ±0.009    2.2%    1256      1225

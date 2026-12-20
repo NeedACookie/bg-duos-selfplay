@@ -1,0 +1,27 @@
+# environments and builds
+.venv/
+sim/engine/target/
+__pycache__/
+*.pyc
+.DS_Store
+
+# raw client logs (the Hearthstone Logs folder links here; imported games keep power.log.gz)
+hs_logs/
+
+# data extracted from the installed game client (personal use; regenerate from the client)
+data/client/
+
+# Not published: personal game data and files derived from the game client
+/data/
+/web/assets/
+/sim/data/cards/
+/sim/data/cards_bg.json
+/sim/data/combats/
+/sim/data/states/
+/sim/data/real/
+/sim/data/expert/groups_*.json
+/sim/data/league/*
+!/sim/data/league/duos_2026-12-19/
+/sim/data/league/duos_2026-12-19/*
+!/sim/data/league/duos_2026-12-19/gen4.json
+!/sim/data/league/duos_2026-12-19/log.md

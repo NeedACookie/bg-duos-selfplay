@@ -1,0 +1,39 @@
+## Generation 1
+  self-play: 10000 games, 855139 samples, 687s
+  most chosen plans: Schedule 36%; Hold 11%; Schedule+strongfirst 6%; Schedule+stronglast 6%; Schedule+feed 6%; Rush 3%;
+  trained on 769625 samples in 19.2s: held-out MSE 0.0914 vs variance 0.1201 (R² 0.24)
+bot                      teams     mean place   1st %     Elo  Elo@half
+gen 0                     2398    1.598 ±0.033   57.5%    1747      1702
+gen 1                     2417    2.017 ±0.040   38.9%    1594      1629
+gen 0 coarse              2392    2.581 ±0.040   15.7%    1504      1454
+slow 3-6-8-10-12          2386    3.086 ±0.036    6.4%    1363      1362
+curve 2-5-7-9-11          2407    3.222 ±0.037    6.3%    1292      1353
+## Generation 2
+  self-play: 10000 games, 842288 samples, 659s
+  most chosen plans: Schedule 36%; Hold 14%; Schedule+strongfirst 6%; Schedule+stronglast 6%; Schedule+feed 4%; Hold+stronglast 3%;
+  trained on 1527684 samples in 38.4s: held-out MSE 0.0930 vs variance 0.1242 (R² 0.25)
+bot                      teams     mean place   1st %     Elo  Elo@half
+gen 2                     2399    1.652 ±0.034   55.6%    1708      1735
+gen 1                     2400    1.985 ±0.040   40.7%    1631      1568
+gen 0 coarse              2395    2.528 ±0.039   16.6%    1494      1473
+slow 3-6-8-10-12          2409    3.108 ±0.036    5.5%    1329      1376
+curve 2-5-7-9-11          2397    3.225 ±0.037    6.6%    1337      1348
+## Generation 3
+  self-play: 10000 games, 848723 samples, 663s
+  most chosen plans: Schedule 39%; Hold 10%; Schedule+strongfirst 7%; Schedule+stronglast 6%; Schedule+feed 6%; Rush 3%;
+  trained on 1521909 samples in 38.3s: held-out MSE 0.0928 vs variance 0.1217 (R² 0.24)
+bot                      teams     mean place   1st %     Elo  Elo@half
+gen 3                     2415    1.712 ±0.035   51.4%    1711      1694
+gen 2                     2411    1.725 ±0.035   50.6%    1674      1719
+gen 0 coarse              2359    2.634 ±0.039   13.3%    1477      1433
+slow 3-6-8-10-12          2437    3.157 ±0.034    4.6%    1349      1363
+curve 2-5-7-9-11          2378    3.280 ±0.035    4.8%    1289      1290
+
+All generations:
+bot                      teams     mean place   1st %     Elo  Elo@half
+gen 0                     4831    2.057 ±0.028   36.0%    1624      1543
+gen 2                     4744    2.165 ±0.029   32.2%    1551      1568
+gen 3                     4806    2.175 ±0.028   31.5%    1528      1627
+gen 1                     4802    2.488 ±0.030   22.9%    1529      1543
+curve 2-5-7-9-11          4817    3.611 ±0.020    2.5%    1268      1219
+

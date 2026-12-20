@@ -1,0 +1,22 @@
+150/3000 games, 209s
+300/3000 games, 410s
+450/3000 games, 635s
+600/3000 games, 823s
+750/3000 games, 1029s
+900/3000 games, 1233s
+1050/3000 games, 1430s
+1200/3000 games, 1642s
+1350/3000 games, 1869s
+1500/3000 games, 2052s
+1650/3000 games, 2260s
+1800/3000 games, 2461s
+1950/3000 games, 2665s
+2100/3000 games, 2868s
+2250/3000 games, 3072s
+2400/3000 games, 3284s
+2550/3000 games, 3484s
+2700/3000 games, 3687s
+2850/3000 games, 3892s
+3000/3000 games, 4097s
+2727 groups from 3000 games in 4097s -> ../data/expert/groups_seed3_expert1.json
+spread of candidates within a group: 0.118 places; noise (se of a difference): 0.105 places

@@ -1,0 +1,60 @@
+//! Expert iteration (src/expert.rs) and the group loss (Mlp::train_groups).
+use bgsim::expert::{group, score, Collect};
+use bgsim::nn::{Mlp, Train};
+use bgsim::rng::Rng;
+use bgsim::{features, CardDb};
+use std::sync::Arc;
+
+/// Within-group differences are learnt even when the groups' levels are noise that the
+/// inputs can't explain.
+#[test]
+fn group_loss_learns_the_difference_inside_groups() {
+    let mut r = Rng::new(3);
+    let (mut xs, mut ys, mut groups) = (Vec::new(), Vec::new(), Vec::new());
+    for _ in 0..4000 {
+        let level = 0.2 + 0.6 * (r.below(1000) as f32 / 1000.0);
+        let start = xs.len();
+        for s in [-1.0f32, 1.0] {
+            xs.push(vec![s, r.below(1000) as f32 / 1000.0]);
+            ys.push(level + 0.05 * s);
+        }
+        groups.push(vec![start, start + 1]);
+    }
+    let mut net = Mlp::new(&[2, 8, 1], 5);
+    net.fit_norm(&xs);
+    net.train_groups(&xs, &ys, &groups, 4.0, Train { epochs: 6, batch: 32, lr: 3e-3, threads: 2, seed: 1, ..Train::default() });
+    // averaged over the noise input (a small net fits some of the noise in it)
+    let gap = (0..9).map(|k| { let u = 0.1 * (k + 1) as f32; net.predict(&[1.0, u]) - net.predict(&[-1.0, u]) }).sum::<f32>() / 9.0;
+    assert!((gap - 0.1).abs() < 0.03, "learnt gap {gap}");
+}
+
+/// A group from a short self-play game: distinct candidates, targets in [0, 1], and the
+/// network's favourite first.
+#[test]
+fn a_group_holds_distinct_scored_candidates() {
+    let db = CardDb::load_default();
+    let path = format!("{}/../data/league/duos_2026-12-19/gen4.json", env!("CARGO_MANIFEST_DIR"));
+    let net = Arc::new(features::fit_network(Mlp::load(std::path::Path::new(&path)).unwrap(), &db));
+    let c = Collect { duos: true, cands: 3, swaps: 2, n: 2, eps: 0.1, min_turn: 1, max_turn: 4, seed: 11, threads: 1 };
+    let gs: Vec<_> = (0..4).filter_map(|i| group(&db, &net, &c, i)).collect();
+    assert!(!gs.is_empty());
+    for g in &gs {
+        assert!(g.xs.len() >= 2 && g.xs.len() <= 5 && g.ys.len() == g.xs.len() && g.swap.len() == g.xs.len());
+        assert!(g.ys.iter().all(|y| (0.0..=1.0).contains(y)));
+        let p: Vec<f32> = g.xs.iter().map(|x| net.predict(x)).collect();
+        // the favourite is the best of the plans (a swap of it may score better)
+        assert!(p.iter().zip(&g.swap).all(|(v, w)| *w || *v >= p[0] - 1e-6), "favourite first: {p:?}");
+        let mut pl: Vec<u16> = g.plans.iter().zip(&g.swap).filter(|(_, w)| !**w).map(|(k, _)| *k).collect();
+        let n_plans = pl.len();
+        pl.sort();
+        pl.dedup();
+        assert_eq!(pl.len(), n_plans);
+        // swaps follow the favourite plan
+        assert!(g.plans.iter().zip(&g.swap).all(|(k, w)| !*w || *k == g.plans[0]));
+    }
+    // repeatable
+    let ys = |i| group(&db, &net, &c, i).map(|g| g.ys);
+    assert_eq!(ys(0), ys(0));
+    let s = score(&net, &gs, 4);
+    assert!(s.corr.is_finite() && s.regret >= 0.0);
+}

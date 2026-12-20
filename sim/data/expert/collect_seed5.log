@@ -1,0 +1,22 @@
+200/4000 games, 489s
+400/4000 games, 990s
+600/4000 games, 1489s
+800/4000 games, 1975s
+1000/4000 games, 2456s
+1200/4000 games, 2948s
+1400/4000 games, 3422s
+1600/4000 games, 3916s
+1800/4000 games, 4402s
+2000/4000 games, 4857s
+2200/4000 games, 5339s
+2400/4000 games, 5859s
+2600/4000 games, 6345s
+2800/4000 games, 6837s
+3000/4000 games, 7797s
+3200/4000 games, 8833s
+3400/4000 games, 10017s
+3600/4000 games, 11140s
+3800/4000 games, 12790s
+4000/4000 games, 13244s
+3646 groups from 4000 games in 13244s -> ../data/expert/groups_seed5_carry.json
+spread of candidates within a group: 0.141 places; noise (se of a difference): 0.113 places

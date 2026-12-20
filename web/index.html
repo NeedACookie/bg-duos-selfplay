@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battlegrounds Replayer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">BG Replayer</div>
+  <select id="gameSelect" aria-label="Game"></select>
+  <div id="gameInfo" class="game-info"></div>
+  <div class="view-switch" id="viewSwitch" hidden title="Switch screens (T)">
+    <button data-view="me" class="on">My screen</button><button data-view="mate">Partner's screen</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="table" id="table">
+   <div class="stage" id="stage">
+    <div class="side top-side">
+      <div class="hero-slot" id="oppHero"></div>
+      <div class="row-label" id="topLabel"></div>
+    </div>
+    <div class="row" id="topRow"></div>
+
+    <div class="caption-bar"><span class="round-pill" id="roundPill"></span><span id="caption"></span></div>
+
+    <div class="row" id="boardRow"></div>
+    <div class="side bottom-side">
+      <div class="hero-slot" id="myHero"></div>
+      <div class="resources">
+        <div class="gold" id="gold" title="Gold this turn"></div>
+        <div class="powers" id="powers"></div>
+        <div class="extras" id="extras"></div>
+      </div>
+      <div class="hand" id="hand"></div>
+    </div>
+   </div>
+
+    <div class="choice" id="choice" hidden></div>
+    <div class="empty" id="empty" hidden></div>
+  </section>
+
+  <aside class="sidebar">
+    <h2>Lobby</h2>
+    <div id="lobby" class="lobby"></div>
+    <h2>Events</h2>
+    <div id="log" class="log"></div>
+  </aside>
+</main>
+
+<footer class="controls">
+  <div class="buttons">
+    <button id="prevRound" title="Previous round (Shift+←)" aria-label="Previous round">⏮</button>
+    <button id="stepBack" title="Step back (←)" aria-label="Step back">⏴</button>
+    <button id="play" class="play" title="Play / pause (Space)" aria-label="Play">▶</button>
+    <button id="stepFwd" title="Step forward (→)" aria-label="Step forward">⏵</button>
+    <button id="nextRound" title="Next round (Shift+→)" aria-label="Next round">⏭</button>
+  </div>
+  <div class="track-wrap">
+    <div class="track" id="track" role="slider" tabindex="0" aria-label="Replay position">
+      <div class="segments" id="segments"></div>
+      <div class="progress" id="progress"></div>
+      <div class="thumb" id="thumb"></div>
+      <div class="hover-tip" id="hoverTip" hidden></div>
+    </div>
+    <div class="ticks" id="ticks"></div>
+  </div>
+  <div class="counter" id="counter">0 / 0</div>
+  <label class="speed">Speed
+    <select id="speed">
+      <option value="0.25">0.25×</option>
+      <option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option>
+      <option value="2">2×</option>
+      <option value="4">4×</option>
+      <option value="8">8×</option>
+      <option value="16">16×</option>
+    </select>
+  </label>
+</footer>
+
+<div class="tooltip" id="tooltip" hidden></div>
+<script src="cards.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

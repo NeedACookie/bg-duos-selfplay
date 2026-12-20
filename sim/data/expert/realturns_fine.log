@@ -1,0 +1,7 @@
+## Summary
+
+76 turns. The bot's turn did better beyond 2 standard errors in 7, yours in 14, the rest within noise.
+- Mean difference -0.009 places (network predicted +0.044).
+- Correlation of predicted and played-out gap: 0.42.
+
+Report: ../data/real/turns_on_real_games.expert1_fine.md

@@ -1,0 +1,22 @@
+200/4000 games, 376s
+400/4000 games, 726s
+600/4000 games, 1098s
+800/4000 games, 1496s
+1000/4000 games, 1853s
+1200/4000 games, 2209s
+1400/4000 games, 2594s
+1600/4000 games, 2955s
+1800/4000 games, 3336s
+2000/4000 games, 3700s
+2200/4000 games, 4104s
+2400/4000 games, 4476s
+2600/4000 games, 4883s
+2800/4000 games, 5272s
+3000/4000 games, 5666s
+3200/4000 games, 6024s
+3400/4000 games, 6407s
+3600/4000 games, 6784s
+3800/4000 games, 7161s
+4000/4000 games, 7508s
+3686 groups from 4000 games in 7508s -> ../data/expert/groups_seed4_swaps.json
+spread of candidates within a group: 0.141 places; noise (se of a difference): 0.111 places

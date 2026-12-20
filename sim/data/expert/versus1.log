@@ -1,0 +1,6 @@
+2000 Duos lobbies in 19s
+
+bot                      teams     mean place   1st %     Elo  Elo@half
+expert1                   2679    2.236 ±0.040   31.0%    1550      1567
+gen4                      2668    2.297 ±0.041   30.3%    1551      1521
+curve                     2653    2.971 ±0.040   13.6%    1400      1413
