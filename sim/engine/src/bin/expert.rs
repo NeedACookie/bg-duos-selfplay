@@ -33,6 +33,7 @@ fn main() {
             let c = Collect {
                 duos: true, cands: num("cands", 6.0) as usize, swaps: num("swaps", 0.0) as usize, n: num("n", 24.0) as usize, eps: num("eps", 0.1) as f32,
                 min_turn: num("min_turn", 1.0) as u32, max_turn: num("max_turn", 12.0) as u32, seed: num("seed", 1.0) as u64, threads,
+                branch: num("branch", 1.0) != 0.0,
             };
             let games = num("games", 2000.0) as u64;
             let t0 = std::time::Instant::now();

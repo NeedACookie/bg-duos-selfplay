@@ -1,5 +1,7 @@
 //! Expert iteration (src/expert.rs) and the group loss (Mlp::train_groups).
-use bgsim::expert::{group, score, Collect};
+use bgsim::expert::{group, group_at, score, Collect};
+use bgsim::game::{Bot, Game};
+use bgsim::value::ValueBot;
 use bgsim::nn::{Mlp, Train};
 use bgsim::rng::Rng;
 use bgsim::{features, CardDb};
@@ -29,13 +31,14 @@ fn group_loss_learns_the_difference_inside_groups() {
 }
 
 /// A group from a short self-play game: distinct candidates, targets in [0, 1], and the
-/// network's favourite first.
+/// network's favourite first. Run with `branch = false`, where `xs` are the end states the
+/// favourite was chosen on (with `branch`, `xs` come from play-out 0's random state).
 #[test]
 fn a_group_holds_distinct_scored_candidates() {
     let db = CardDb::load_default();
     let path = format!("{}/../data/league/duos_2026-12-19/gen4.json", env!("CARGO_MANIFEST_DIR"));
     let net = Arc::new(features::fit_network(Mlp::load(std::path::Path::new(&path)).unwrap(), &db));
-    let c = Collect { duos: true, cands: 3, swaps: 2, n: 2, eps: 0.1, min_turn: 1, max_turn: 4, seed: 11, threads: 1 };
+    let c = Collect { duos: true, cands: 3, swaps: 2, n: 2, eps: 0.1, min_turn: 1, max_turn: 4, seed: 11, threads: 1, branch: false };
     let gs: Vec<_> = (0..4).filter_map(|i| group(&db, &net, &c, i)).collect();
     assert!(!gs.is_empty());
     for g in &gs {
@@ -57,4 +60,45 @@ fn a_group_holds_distinct_scored_candidates() {
     assert_eq!(ys(0), ys(0));
     let s = score(&net, &gs, 4);
     assert!(s.corr.is_finite() && s.regret >= 0.0);
+}
+
+/// Honest collection: the group of a position (candidates, targets, features) is the same
+/// when only the game's own random state differs, i.e. neither the candidates nor the
+/// play-outs see the real future shops.
+#[test]
+fn honest_groups_ignore_the_games_hidden_random_state() {
+    let db = CardDb::load_default();
+    let path = format!("{}/../data/league/duos_2026-12-19/gen4.json", env!("CARGO_MANIFEST_DIR"));
+    let net = Arc::new(features::fit_network(Mlp::load(std::path::Path::new(&path)).unwrap(), &db));
+    let c = Collect { duos: true, cands: 3, swaps: 2, n: 2, eps: 0.0, min_turn: 1, max_turn: 4, seed: 11, threads: 1, branch: true };
+    let mut checked = 0;
+    for gseed in 0..3u64 {
+        let mut g = Game::new(&db, true, 500 + gseed);
+        let mut bots: Vec<ValueBot> = (0..g.seats.len()).map(|s| ValueBot::new(Some(net.clone()), true, 0.0, s as u64)).collect();
+        let mut legal = Vec::new();
+        while g.turn < 4 {
+            for s in g.begin_turn() {
+                g.recruit(s, &mut bots[s] as &mut dyn Bot, &mut legal);
+            }
+            g.end_turn();
+        }
+        g.begin_turn();
+        let mut other = g.clone();
+        other.rng = Rng::new(0xBEEF + gseed);
+        let a = group_at(&net, &c, &g, 0, 77 + gseed);
+        let b = group_at(&net, &c, &other, 0, 77 + gseed);
+        match (a, b) {
+            (Some(a), Some(b)) => {
+                assert!(a.branch);
+                assert_eq!(a.plans, b.plans);
+                assert_eq!(a.swap, b.swap);
+                assert_eq!(a.ys, b.ys);
+                assert_eq!(a.xs, b.xs);
+                checked += 1;
+            }
+            (None, None) => {}
+            _ => panic!("a group exists for one rng only"),
+        }
+    }
+    assert!(checked > 0);
 }

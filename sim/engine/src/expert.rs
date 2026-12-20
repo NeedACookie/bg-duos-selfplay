@@ -14,6 +14,19 @@
 //! = mean final place scaled to [0, 1]. Paired seeds make the differences inside a group
 //! far more precise than single values (`Group::se_diff`).
 //!
+//! Honest collection (2026-12-20; `Collect.branch`, default true): candidates are turn
+//! *policies* (a plan, or the favourite plan with one step changed), chosen and
+//! deduplicated under a planning random state that is not the game's. Each play-out j
+//! starts from the position before the decision: the candidate's turn is played under
+//! random state j (the same j for every candidate), so its refreshes and Discovers are
+//! resolved by chance and the plan reacts to what it gets; then the game is played out.
+//! The target is the value of the decision, not of one lucky end state. `xs` holds the
+//! end state under play-out 0. A swap plays its changed action at the same step index
+//! when legal (an approximation of "the same decision" after different shops).
+//! `branch = false`: one end state per candidate (under the planning random state) is
+//! played out, as before; this measures the value of having that end state. Groups
+//! collected before this change also kept the game's rng in the candidate turns (a leak).
+//!
 //! Training: `Mlp::train_groups` fits values and within-group differences.
 //! Yardstick on held-out groups (`score`): correlation of predicted and played-out
 //! differences, and the regret of the network's pick (played-out place of its favourite
@@ -47,6 +60,10 @@ pub struct Group {
     pub swap: Vec<bool>,
     /// Mean standard error of a candidate's difference to the group mean (scaled units).
     pub se_diff: f32,
+    /// Collected honestly with play-outs from before the decision (see module docs); false
+    /// for older data.
+    #[serde(default)]
+    pub branch: bool,
 }
 
 /// Collection settings.
@@ -67,6 +84,8 @@ pub struct Collect {
     pub max_turn: u32,
     pub seed: u64,
     pub threads: usize,
+    /// Play-outs start before the decision (honest; see module docs).
+    pub branch: bool,
 }
 
 /// Play a self-play game up to a random (turn, seat) and return the position before that
@@ -120,24 +139,30 @@ impl Bot for Rec {
     }
 }
 
-/// Play `plan` (with an optional changed step) for `seat` on a copy of `p`.
-fn run<'a>(p: &Game<'a>, seat: usize, plan: &CurveBot, alt: Option<(usize, Action)>) -> (Game<'a>, Rec) {
+/// Play `plan` (with an optional changed step) for `seat` on a copy of `p`, under random
+/// state `seed` (never the game's own: that would show the real future shops).
+fn run<'a>(p: &Game<'a>, seat: usize, plan: &CurveBot, alt: Option<(usize, Action)>, seed: u64) -> (Game<'a>, Rec) {
     let mut g1 = p.clone();
+    g1.rng = Rng::new(seed);
     let mut rec = Rec { plan: plan.clone(), acts: Vec::new(), legal: Vec::new(), alt };
     let mut legal = Vec::new();
     g1.recruit(seat, &mut rec, &mut legal);
     (g1, rec)
 }
 
-/// The distinct candidate turns from a position: (plan, swap?, end state). The network's
-/// favourite plan first, then up to `cands - 1` random other plans and up to `swaps`
-/// random swaps of the favourite (one Buy / Sell / Pass step changed to another).
-fn candidates<'a>(p: &Game<'a>, seat: usize, net: &Mlp, cands: usize, swaps: usize, rng: &mut Rng) -> Vec<(usize, bool, Game<'a>)> {
+/// A candidate turn policy: plan index and an optional (step, action) swap.
+type Cand = (usize, Option<(usize, Action)>);
+
+/// The distinct candidate turns from a position: (candidate, end state under the planning
+/// random state `ps`). The network's favourite plan first, then up to `cands - 1` random
+/// other plans and up to `swaps` random swaps of the favourite (one Buy / Sell / Pass step
+/// changed to another).
+fn candidates<'a>(p: &Game<'a>, seat: usize, net: &Mlp, cands: usize, swaps: usize, rng: &mut Rng, ps_seed: u64) -> Vec<(Cand, Game<'a>)> {
     let ps = plans(p.duos);
     let mut seen: Vec<Vec<Action>> = Vec::new();
     let mut all: Vec<(f32, usize, Game<'a>, Rec)> = Vec::new();
     for (k, plan) in ps.iter().enumerate() {
-        let (g1, rec) = run(p, seat, plan, None);
+        let (g1, rec) = run(p, seat, plan, None, ps_seed);
         if seen.contains(&rec.acts) {
             continue;
         }
@@ -164,22 +189,22 @@ fn candidates<'a>(p: &Game<'a>, seat: usize, net: &Mlp, cands: usize, swaps: usi
         }
     }
     rng.shuffle(&mut alts);
-    let mut swapped: Vec<(usize, bool, Game<'a>)> = Vec::new();
+    let mut swapped: Vec<(Cand, Game<'a>)> = Vec::new();
     for alt in alts {
         if swapped.len() >= swaps {
             break;
         }
-        let (g1, rec) = run(p, seat, &ps[kb], Some(alt));
+        let (g1, rec) = run(p, seat, &ps[kb], Some(alt), ps_seed);
         if seen.contains(&rec.acts) {
             continue;
         }
         seen.push(rec.acts);
-        swapped.push((kb, true, g1));
+        swapped.push(((kb, Some(alt)), g1));
     }
     let mut slots: Vec<Option<(f32, usize, Game<'a>, Rec)>> = all.into_iter().map(Some).collect();
-    let mut out: Vec<(usize, bool, Game<'a>)> = order.into_iter().map(|i| {
+    let mut out: Vec<(Cand, Game<'a>)> = order.into_iter().map(|i| {
         let (_, k, g, _) = slots[i].take().unwrap();
-        (k, false, g)
+        ((k, None), g)
     }).collect();
     out.extend(swapped);
     if out.len() < 2 { Vec::new() } else { out }
@@ -189,17 +214,37 @@ fn candidates<'a>(p: &Game<'a>, seat: usize, net: &Mlp, cands: usize, swaps: usi
 pub fn group(db: &CardDb, net: &Arc<Mlp>, c: &Collect, i: u64) -> Option<Group> {
     let gs = c.seed.wrapping_add(i.wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let (p, seat) = position(db, net, c, gs)?;
+    group_at(net, c, &p, seat, gs)
+}
+
+/// The group for position `p` (before `seat`'s turn); `gs` seeds everything, so the result
+/// doesn't depend on `p`'s own random state.
+pub fn group_at(net: &Arc<Mlp>, c: &Collect, p: &Game, seat: usize, gs: u64) -> Option<Group> {
     let mut rng = Rng::new(gs ^ 0xCA4D);
-    let cs = candidates(&p, seat, net, c.cands, c.swaps, &mut rng);
+    let ps_seed = rng.next_u64();
+    let cs = candidates(p, seat, net, c.cands, c.swaps, &mut rng, ps_seed);
     if cs.len() < 2 {
         return None;
     }
     let teams = (p.teams.len() - 1).max(1) as f32;
+    let all_plans = plans(p.duos);
+    let mut xs: Vec<Vec<f32>> = cs.iter().map(|(_, g)| features::encode(g, seat, 2)).collect();
     // places[k][j]: candidate k, play-out j (same seed j for every candidate)
-    let places: Vec<Vec<f32>> = cs.iter().map(|(_, _, g)| {
+    let places: Vec<Vec<f32>> = cs.iter().enumerate().map(|(k, ((pk, alt), g))| {
         (0..c.n).map(|j| {
             let seed = gs ^ (j as u64 + 1).wrapping_mul(0x2545_F491_4F6C_DD1D);
-            (play_out(g, seat, None, net, seed) as f32 - 1.0) / teams
+            let place = if c.branch {
+                // the decision from the position before it: this play-out's random state
+                // resolves the turn's chance events, the plan reacts, then the game goes on
+                let (end, _) = run(p, seat, &all_plans[*pk], *alt, seed);
+                if j == 0 {
+                    xs[k] = features::encode(&end, seat, 2);
+                }
+                play_out(&end, seat, None, net, seed ^ 0x6A09_E667_F3BC_C908)
+            } else {
+                play_out(g, seat, None, net, seed)
+            };
+            (place as f32 - 1.0) / teams
         }).collect()
     }).collect();
     let ys: Vec<f32> = places.iter().map(|v| v.iter().sum::<f32>() / c.n as f32).collect();
@@ -214,11 +259,12 @@ pub fn group(db: &CardDb, net: &Arc<Mlp>, c: &Collect, i: u64) -> Option<Group> 
     }
     Some(Group {
         turn: p.turn,
-        xs: cs.iter().map(|(_, _, g)| features::encode(g, seat, 2)).collect(),
+        xs,
         ys,
-        plans: cs.iter().map(|(k, _, _)| *k as u16).collect(),
-        swap: cs.iter().map(|(_, w, _)| *w).collect(),
+        plans: cs.iter().map(|((k, _), _)| *k as u16).collect(),
+        swap: cs.iter().map(|((_, a), _)| a.is_some()).collect(),
         se_diff: se / m as f32,
+        branch: c.branch,
     })
 }
 
