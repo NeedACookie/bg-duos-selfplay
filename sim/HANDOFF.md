@@ -235,32 +235,42 @@ Latest (expert3 fine + carry + effect 3):
 5. Hand-tuned scripted values (`spell_value`, `activate_value`, flat constants) don't
    scale with late-game stats; Ball of Minions was one such case, now fixed.
 
-## 8. Running and next steps (updated 2026-12-20, night)
+## 8. Running and next steps (updated 2026-12-20, evening)
 
 - Public repo: https://github.com/NeedACookie/bg-duos-selfplay (code, docs, networks; no
   personal data or client files; see `.gitignore`). The old full history is the local
   branch `private-history`; never push it.
-- Done (merged into `main`; 202 tests pass):
-  - honest planning (`ValueBot.honest`, `plan_seeds`) and honest features (`Team::seen`);
-  - honest expert collection (`Collect.branch`, `expert collect branch=1`);
-  - interleaved Duos shopping (`Game::recruit_seats`; two-way Pass test);
-  - paired per-lobby SE in `versus`; one-seat cross-play (`versus partner=curve|<net>`,
-    `rating::arena_with`).
-- First check (60 lobbies, measured): leaky expert3 fine 0.94 ± 0.17 places better than
-  honest. Interleaving changes every game, so all earlier numbers are pre-fix.
-- **Running (started 2026-12-20, user approved), in this order** → logs in
-  `sim/data/expert/`: `versus_honest_leak.log`, `versus_honest_rank.log`,
-  `versus_honest_partner_curve.log`, `realturns_honest.log` (report
-  `sim/data/real/turns_on_real_games.expert3_fine_honest.md`, local only):
-  1. `versus` honest vs `:leak` expert3 fine, 20k lobbies: size of the leak.
-  2. honest expert3 / expert4_w0 / expert1 / gen4 (fine), 20k lobbies; also with
-     `partner=curve` (one-seat cross-play).
-  3. `realturns` with honest bots.
-- Then: the four-cell pilot (astra_002 §4 / astra_003 §3: N₀, N₁, R₀, R₁ on fresh seeds;
-  20–30 late positions, then ~100), and a "first point of divergence" log on the user's
-  missed combos (legal → generated → kept → ranked first).
-- Discussion with Astra: `ai_communication/` (astra_001–003, claude_001–002). The user
-  wants to go back to Astra after a milestone.
+- Done (on `main`; 202 tests pass): honest planning (`ValueBot.honest`, `plan_seeds`),
+  honest features (`Team::seen`), honest expert collection (`Collect.branch`),
+  interleaved Duos shopping (`Game::recruit_seats`), paired per-lobby SE and one-seat
+  cross-play (`versus partner=`).
+- **Honest re-measurement (2026-12-20, measured, 20,000 Duos lobbies each, fine mode;
+  per-lobby paired differences, negative = first better):**
+  - Leak size: honest expert3 − leaky expert3 = **+0.457 ± 0.011** places. Honest
+    expert3 − curve = −0.754 ± 0.010 (leaky: −1.211).
+  - Ranking, identical teammates (`versus_honest_rank.log`): **expert1 2.265**, expert3
+    2.329, expert4_w0 2.341, gen4 2.496, curve 3.071. expert1 − expert3 = −0.064 ± 0.016;
+    expert3 − expert4_w0 = −0.002 ± 0.016; expert3 − gen4 = −0.177 ± 0.016.
+  - One seat + curve partner (`versus_honest_partner_curve.log`): expert3 2.382, expert1
+    2.388, expert4_w0 2.394, gen4 2.513, curve+curve 2.821. The three expert nets are
+    level (all |d| ≤ 0.02 ± 0.016); each beats gen4 by about 0.13 and curve by about 0.46.
+  - Reading (my judgement): the ranking flipped under honest rules (expert3 led expert1
+    by 0.03 with the leak). expert1's edge exists only next to a copy of itself, so it
+    may be team coordination between copies rather than better individual play. Rollout
+    targets are a real gain over gen4 in both settings. **Default network is now
+    expert1** (realturns, realgames, realchoices, realrollouts, turnpeek, expert collect).
+  - Real turns, expert3 honest (bot turn and play-outs honest, n=256, 182 turns;
+    `turns_on_real_games.expert3_fine_honest.md`, local): rounds 1–5 bot 8 / user 2,
+    mean +0.020; 6–9 bot 14 / user 19, +0.014; 10+ bot 5 / user 18, −0.090; all 27 / 39,
+    −0.013; corr 0.61. (With the leak: 6–9 was +0.066, 10+ −0.079.) The user's late game
+    remains the clearest gap. Not rerun with expert1 yet.
+- Next (discuss with Astra at this milestone):
+  1. realturns with expert1.
+  2. The four-cell pilot (N₀, N₁, R₀, R₁ on fresh seeds; 20–30 late positions, then ~100)
+     and a "first point of divergence" log on the user's missed combos.
+  3. An honest expert round (`expert collect branch=1 net=expert1.json`), train from
+     expert1, judge with both arenas (self-pair and partner=curve).
+- Discussion with Astra: `ai_communication/` (astra_001–003, claude_001–002).
 
 ## 9. How to work here effectively
 

@@ -24,7 +24,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let get = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("{k}=")).map(String::from));
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-    let net_path = get("net").map(PathBuf::from).unwrap_or_else(|| root.join("data/league/duos_2026-12-19/gen4.json"));
+    let net_path = get("net").map(PathBuf::from).unwrap_or_else(|| root.join("data/expert/expert1.json"));
     let db = CardDb::load_default();
     let net = features::fit_network(Mlp::load(&net_path).expect("network file"), &db);
     let reps: usize = get("reps").and_then(|s| s.parse().ok()).unwrap_or(8).max(1);

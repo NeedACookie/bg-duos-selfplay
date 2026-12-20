@@ -2324,4 +2324,14 @@ Steps after a patch:
     play_recorded, play_out, expert positions. Tests in `tests/duos_timing.rs`.
   - Arena: one-seat cross-play (`rating::arena_with`, `versus partner=`).
   - 202 tests pass; no panics in 1,000 + 1,000 smoke lobbies.
+- 2026-12-20: honest re-measurement (20,000 Duos lobbies each, fine; measured):
+  - Leak: honest − leaky expert3 = +0.457 ± 0.011 places.
+  - Identical teammates: expert1 2.265, expert3 2.329, expert4_w0 2.341, gen4 2.496,
+    curve 3.071 (expert1 − expert3 = −0.064 ± 0.016).
+  - One seat + curve partner: expert3 2.382, expert1 2.388, expert4_w0 2.394, gen4 2.513
+    (expert nets level; −0.13 vs gen4).
+  - Real turns (expert3, honest): 1–5 +0.020, 6–9 +0.014, 10+ −0.090, all −0.013 (bot
+    better in 27, user in 39 of 182); corr 0.61.
+  - Default network → expert1. Next: realturns with expert1, the four-cell pilot, an honest
+    expert round.
 

@@ -1,0 +1,11 @@
+20000 Duos lobbies in 1240s
+
+bot                      teams     mean place   1st %     Elo  Elo@half
+expert3 fine LEAK        26704    1.982 ±0.012   42.6%    1614      1580
+expert3 fine             26617    2.405 ±0.012   23.8%    1519      1525
+curve                    26679    3.113 ±0.012    8.6%    1367      1395
+
+paired (per lobby, a − b; negative = a better):
+  expert3 fine                 vs expert3 fine LEAK            +0.457 ±0.011 SE  (20000 lobbies)
+  expert3 fine                 vs curve                        -0.754 ±0.010 SE  (20000 lobbies)
+  expert3 fine LEAK            vs curve                        -1.211 ±0.010 SE  (20000 lobbies)

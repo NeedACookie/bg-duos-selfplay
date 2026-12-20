@@ -29,7 +29,7 @@ fn main() {
     let get = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("{k}=")).map(String::from));
     let game = get("game").expect("game=");
     let round: u32 = get("round").and_then(|s| s.parse().ok()).expect("round=");
-    let path = get("net").unwrap_or_else(|| format!("{}/../data/expert/expert3.json", env!("CARGO_MANIFEST_DIR")));
+    let path = get("net").unwrap_or_else(|| format!("{}/../data/expert/expert1.json", env!("CARGO_MANIFEST_DIR")));
     let db = CardDb::load_default();
     let net = Arc::new(features::fit_network(Mlp::load(std::path::Path::new(&path)).unwrap(), &db));
     let rg = RealGame::load_all().into_iter().find(|r| r.game == game).expect("game");

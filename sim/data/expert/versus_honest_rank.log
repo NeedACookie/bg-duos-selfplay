@@ -1,0 +1,20 @@
+20000 Duos lobbies in 1463s
+
+bot                      teams     mean place   1st %     Elo  Elo@half
+expert1 fine             16031    2.265 ±0.017   32.5%    1524      1581
+expert3 fine             16013    2.329 ±0.017   29.3%    1528      1521
+expert4_w0_epochs3 fine   16027    2.341 ±0.016   27.9%    1543      1552
+gen4 fine                15981    2.496 ±0.017   24.3%    1521      1464
+curve                    15948    3.071 ±0.016   11.0%    1385      1383
+
+paired (per lobby, a − b; negative = a better):
+  expert3 fine                 vs expert4_w0_epochs3 fine      -0.002 ±0.016 SE  (12040 lobbies)
+  expert3 fine                 vs expert1 fine                 +0.064 ±0.016 SE  (12044 lobbies)
+  expert3 fine                 vs gen4 fine                    -0.177 ±0.016 SE  (11994 lobbies)
+  expert3 fine                 vs curve                        -0.800 ±0.016 SE  (11961 lobbies)
+  expert4_w0_epochs3 fine      vs expert1 fine                 +0.076 ±0.016 SE  (12058 lobbies)
+  expert4_w0_epochs3 fine      vs gen4 fine                    -0.159 ±0.016 SE  (12008 lobbies)
+  expert4_w0_epochs3 fine      vs curve                        -0.771 ±0.016 SE  (11975 lobbies)
+  expert1 fine                 vs gen4 fine                    -0.253 ±0.016 SE  (12012 lobbies)
+  expert1 fine                 vs curve                        -0.861 ±0.016 SE  (11979 lobbies)
+  gen4 fine                    vs curve                        -0.615 ±0.016 SE  (11929 lobbies)

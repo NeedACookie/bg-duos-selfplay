@@ -17,7 +17,7 @@ fn main() {
     let get = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("{k}=")).map(String::from));
     let num = |k: &str, d: f64| get(k).and_then(|s| s.parse::<f64>().ok()).unwrap_or(d);
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-    let gen4 = root.join("data/league/duos_2026-12-19/gen4.json").display().to_string();
+    let gen4 = root.join("data/expert/expert1.json").display().to_string();
     let db = CardDb::load_default();
     let threads = std::thread::available_parallelism().map(|t| t.get()).unwrap_or(4);
     let load_net = |p: &str| features::fit_network(Mlp::load(std::path::Path::new(p)).expect("network file"), &db);
