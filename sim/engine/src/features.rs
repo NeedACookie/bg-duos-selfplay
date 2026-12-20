@@ -2,9 +2,11 @@
 //! recruit turn, compared with the rest of the lobby. My judgement of what matters; the
 //! network learns the weights.
 //!
-//! Information: own and teammate's full state; opponents' boards, tiers and health (in the
-//! real game you see their last combat boards and the leaderboard). Opponents' hands and
-//! the pool are not used.
+//! Information: own and teammate's full state; opponents' tiers and health (the
+//! leaderboard), and their boards as last seen in a combat with them (`Team::seen`), aged
+//! by `real::AGE_GROWTH` per round since; never seen = empty. `encode_with(.., false)`
+//! uses their current boards instead (omniscient; the behaviour before 2026-12-20).
+//! Opponents' hands and the pool are not used.
 //!
 //! After the N dense values, `encode` appends card identity as sparse indices (see
 //! `nn::Mlp::n_sparse`): which pool minions, Timewarped cards and Tavern spells are on the
@@ -71,6 +73,32 @@ fn seat_block(db: &CardDb, s: &Seat, out: &mut Vec<f32>) {
 /// Features of `seat`'s team now. `sims`: combats against each opponent team for the
 /// win-rate feature (0 = skip; seeded by turn and seat, so plans compare on equal terms).
 pub fn encode(g: &Game, seat: usize, sims: usize) -> Vec<f32> {
+    encode_with(g, seat, sims, true)
+}
+
+/// Team `o`'s warbands as `team` knows them: last seen, aged (`honest`), or current.
+pub fn opponent_warbands(g: &Game, team: usize, o: usize, honest: bool) -> Vec<Warband> {
+    if !honest {
+        return g.teams[o].seats.iter().map(|&s| Warband::of(g.db, &g.seats[s])).collect();
+    }
+    let Some(seen) = g.teams[team].seen.get(o).and_then(|s| s.as_ref()) else { return Vec::new() };
+    let age = g.turn.saturating_sub(seen.turn).min(8) as i32;
+    let f = crate::real::AGE_GROWTH.powi(age);
+    let mut ws = seen.warbands.clone();
+    if age > 0 {
+        for w in ws.iter_mut() {
+            for m in w.board.iter_mut() {
+                m.atk = (m.atk as f32 * f).round() as i32;
+                m.hp = (m.hp as f32 * f).round().max(1.0) as i32;
+                m.max_hp = m.max_hp.max(m.hp);
+            }
+        }
+    }
+    ws
+}
+
+/// `encode`; `honest` = false sees the opponents' current boards.
+pub fn encode_with(g: &Game, seat: usize, sims: usize, honest: bool) -> Vec<f32> {
     let db = g.db;
     let mut out = Vec::with_capacity(N);
     let team = g.seats[seat].team;
@@ -83,24 +111,27 @@ pub fn encode(g: &Game, seat: usize, sims: usize) -> Vec<f32> {
     let alive = g.alive_teams();
     let others: Vec<usize> = alive.iter().copied().filter(|&o| o != team).collect();
     let mine: f32 = t.seats.iter().map(|&s| board_value(db, &g.seats[s].board)).sum();
-    let theirs: Vec<f32> = others.iter()
-        .map(|&o| g.teams[o].seats.iter().map(|&s| board_value(db, &g.seats[s].board)).sum()).collect();
+    let opp: Vec<Vec<Warband>> = others.iter().map(|&o| opponent_warbands(g, team, o, honest)).collect();
+    let theirs: Vec<f32> = opp.iter().map(|ws| ws.iter().map(|w| board_value(db, &w.board)).sum()).collect();
     let health = |o: usize| (g.teams[o].health + g.teams[o].armor) as f32;
     let my_h = health(team);
     let better = others.iter().filter(|&&o| health(o) > my_h).count() as f32;
     let mean = |v: &[f32]| if v.is_empty() { 0.0 } else { v.iter().sum::<f32>() / v.len() as f32 };
     let oh: Vec<f32> = others.iter().map(|&o| health(o)).collect();
-    // combat win rate against each opponent team (current boards)
+    // combat win rate against each opponent team (boards as known)
     let mut win = 0.5;
     if sims > 0 && !others.is_empty() {
         let mine_w: Vec<Warband> = t.seats.iter().map(|&s| Warband::of(db, &g.seats[s])).collect();
         let cap = if g.duos && alive.len() > 2 { Some(DUOS_CAP) } else { None };
         let mut score = 0.0;
-        for (k, &o) in others.iter().enumerate() {
-            let theirs_w: Vec<Warband> = g.teams[o].seats.iter().map(|&s| Warband::of(db, &g.seats[s])).collect();
+        for (k, theirs_w) in opp.iter().enumerate() {
+            if theirs_w.is_empty() {
+                score += sims as f32; // nothing known: counted as a win (an empty board)
+                continue;
+            }
             for i in 0..sims {
                 let seed = (g.turn as u64) << 40 ^ (seat as u64) << 32 ^ (k * sims + i) as u64;
-                score += match team_combat(db, &mine_w, &theirs_w, cap, seed) {
+                score += match team_combat(db, &mine_w, theirs_w, cap, seed) {
                     Outcome::Win { side: 0, .. } => 1.0,
                     Outcome::Tie => 0.5,
                     _ => 0.0,

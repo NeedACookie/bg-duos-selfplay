@@ -285,3 +285,30 @@ fn honest_planning_ignores_the_games_hidden_random_state() {
     }
     assert!(leaky_differs > 0, "the leak check is not sensitive: leaky choices never differed");
 }
+
+#[test]
+fn honest_features_see_only_the_boards_met_in_combat() {
+    // after some rounds, buffing every opponent's current board must not change the honest
+    // features (they use the boards last met in combat, aged), but changes the omniscient ones
+    let mut g = Game::new(db(), true, 41);
+    let mut bots: Vec<CurveBot> = (0..g.seats.len()).map(|_| CurveBot::standard()).collect();
+    let mut legal = Vec::new();
+    while g.turn < 7 {
+        for s in g.begin_turn() {
+            g.recruit(s, &mut bots[s], &mut legal);
+        }
+        g.end_turn();
+    }
+    // every other team has been met (Duos cycles through all three pairings)
+    assert!((1..g.teams.len()).all(|o| g.teams[0].seen[o].is_some()));
+    let mut buffed = g.clone();
+    for s in 2..buffed.seats.len() {
+        for m in buffed.seats[s].board.iter_mut() {
+            m.atk += 50;
+            m.hp += 50;
+            m.max_hp += 50;
+        }
+    }
+    assert_eq!(features::encode(&g, 0, 2), features::encode(&buffed, 0, 2));
+    assert_ne!(features::encode_with(&g, 0, 2, false), features::encode_with(&buffed, 0, 2, false));
+}

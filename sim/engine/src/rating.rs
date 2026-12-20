@@ -119,6 +119,42 @@ pub fn standings(entrants: &[Entrant], results: &[LobbyResult]) -> Vec<Standing>
 }
 
 /// Plain-text table of standings, best first.
+/// Paired comparison of entrants `a` and `b` over the lobbies where both played: the mean
+/// of d = place(a) − place(b) per lobby (each entrant's teams averaged within the lobby) and
+/// its standard error over lobbies. This uses the within-lobby dependence (placements in
+/// one lobby are not independent) instead of assuming it away. Negative = `a` is better.
+pub fn paired(results: &[LobbyResult], a: usize, b: usize) -> (f64, f64, u64) {
+    let mut ds = Vec::new();
+    for r in results {
+        let mean = |e: usize| {
+            let v: Vec<f64> = r.iter().filter(|x| x.0 == e).map(|x| x.1 as f64).collect();
+            if v.is_empty() { None } else { Some(v.iter().sum::<f64>() / v.len() as f64) }
+        };
+        if let (Some(x), Some(y)) = (mean(a), mean(b)) {
+            ds.push(x - y);
+        }
+    }
+    let n = ds.len() as f64;
+    if n < 2.0 {
+        return (f64::NAN, f64::NAN, ds.len() as u64);
+    }
+    let m = ds.iter().sum::<f64>() / n;
+    let var = ds.iter().map(|d| (d - m).powi(2)).sum::<f64>() / (n - 1.0);
+    (m, (var / n).sqrt(), ds.len() as u64)
+}
+
+/// `paired` for every pair of entrants, as a text table.
+pub fn paired_table(names: &[String], results: &[LobbyResult]) -> String {
+    let mut s = String::from("paired (per lobby, a − b; negative = a better):\n");
+    for a in 0..names.len() {
+        for b in a + 1..names.len() {
+            let (m, se, n) = paired(results, a, b);
+            s += &format!("  {:<28} vs {:<28} {:+.3} ±{:.3} SE  ({n} lobbies)\n", names[a], names[b], m, se);
+        }
+    }
+    s
+}
+
 pub fn table(st: &[Standing]) -> String {
     let mut v = st.to_vec();
     v.sort_by(|a, b| a.mean_place.total_cmp(&b.mean_place));

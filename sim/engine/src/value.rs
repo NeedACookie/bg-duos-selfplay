@@ -127,6 +127,8 @@ pub struct ValueBot {
     /// state, drawn from the bot's rng, so plans and fine choices can't see the real future
     /// shops, Discovers or random effects. false = the copy keeps the game's rng, so a
     /// refreshing plan sees the actual next shop (the behaviour before 2026-12-20; a leak).
+    /// Also selects the features: honest = opponents' boards as last seen (aged), false =
+    /// their current boards (`features::encode_with`).
     pub honest: bool,
     /// Honest planning: random states per decision. Each candidate is judged by its mean
     /// value over them, and all candidates of one decision share them.
@@ -214,6 +216,7 @@ impl ValueBot {
         let seeds = self.draw_seeds();
         let plans = &self.plans;
         let sims = self.sims;
+        let honest = self.honest;
         // apply the actions, let the plan finish the turn, rate the end state; honest: the
         // mean over the decision's planning random states (features of the first)
         let mut eval = |acts: &[Action]| -> (f32, Vec<f32>) {
@@ -237,7 +240,7 @@ impl ValueBot {
                 }
                 let mut p = plans[k].clone();
                 g1.recruit(seat, &mut p, &mut scratch);
-                let x = features::encode(&g1, seat, sims);
+                let x = features::encode_with(&g1, seat, sims, honest);
                 sum += net.predict(&x);
                 if first.is_none() {
                     first = Some(x);
@@ -362,7 +365,7 @@ impl ValueBot {
         let (k, x) = if explore {
             let k = self.rng.below(self.plans.len());
             let (g1, _) = self.try_plan(g, seat, k, first, &mut legal);
-            (k, features::encode(&g1, seat, self.sims))
+            (k, features::encode_with(&g1, seat, self.sims, self.honest))
         } else {
             let net = self.net.clone().unwrap();
             let mut seen: Vec<Vec<Action>> = Vec::new();
@@ -374,11 +377,11 @@ impl ValueBot {
                     continue;
                 }
                 seen.push(acts);
-                let x = features::encode(&g1, seat, self.sims);
+                let x = features::encode_with(&g1, seat, self.sims, self.honest);
                 let mut v = net.predict(&x);
                 for &sd in seeds.iter().skip(1) {
                     let (g2, _) = self.try_plan(g, seat, k, Some(sd), &mut legal);
-                    v += net.predict(&features::encode(&g2, seat, self.sims));
+                    v += net.predict(&features::encode_with(&g2, seat, self.sims, self.honest));
                 }
                 v /= seeds.len().max(1) as f32;
                 if best.as_ref().map(|b| v < b.0).unwrap_or(true) {
@@ -418,7 +421,7 @@ impl Bot for ValueBot {
 
     fn turn_done(&mut self, g: &Game, seat: usize) {
         if let Some(mut p) = self.pending.take() {
-            p.x = features::encode(g, seat, self.sims);
+            p.x = features::encode_with(g, seat, self.sims, self.honest);
             self.samples.push(p);
         }
     }

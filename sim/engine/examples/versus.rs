@@ -45,7 +45,9 @@ fn main() {
     entrants.push(Entrant { name: "curve".into(), make: Box::new(|_| Box::new(CurveBot::standard())) });
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
     let t0 = std::time::Instant::now();
-    let (st, _) = arena(&db, true, &entrants, lobbies, seed, threads);
+    let (st, res) = arena(&db, true, &entrants, lobbies, seed, threads);
     println!("{lobbies} Duos lobbies in {:.0}s\n", t0.elapsed().as_secs_f64());
     print!("{}", table(&st));
+    let names: Vec<String> = entrants.iter().map(|e| e.name.clone()).collect();
+    print!("\n{}", bgsim::rating::paired_table(&names, &res));
 }

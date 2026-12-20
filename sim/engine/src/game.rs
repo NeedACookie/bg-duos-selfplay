@@ -49,6 +49,16 @@ pub struct Team {
     pub first: usize,
     pub first_streak: u32,
     pub last_opponent: Option<usize>,
+    /// What this team saw of each other team (by team index): the warbands it last fought.
+    /// The honest value features use these instead of the opponents' current boards.
+    pub seen: Vec<Option<std::sync::Arc<Seen>>>,
+}
+
+/// Another team's warbands as seen in a combat on `turn`.
+#[derive(Clone)]
+pub struct Seen {
+    pub turn: u32,
+    pub warbands: Vec<Warband>,
 }
 
 impl Team {
@@ -201,6 +211,7 @@ impl<'a> Game<'a> {
             teams.push(Team {
                 seats: ids, health: START_HEALTH, armor: 0, place: 0,
                 first: rng.below(per), first_streak: 1, last_opponent: None,
+                seen: vec![None; n_teams],
             });
         }
         // Aberration lobbies: one Deity for everyone (measured: the same god for all players,
@@ -219,6 +230,20 @@ impl<'a> Game<'a> {
         };
         g.set_heroes(&picks);
         g
+    }
+
+    /// Every team sees every other team's current warbands now (for states built from
+    /// real games, whose other boards are already the last seen ones, aged).
+    pub fn see_all_now(&mut self) {
+        let wbs: Vec<Vec<Warband>> = self.teams.iter()
+            .map(|t| t.seats.iter().map(|&s| Warband::of(self.db, &self.seats[s])).collect()).collect();
+        for t in 0..self.teams.len() {
+            for o in 0..self.teams.len() {
+                if o != t {
+                    self.teams[t].seen[o] = Some(std::sync::Arc::new(Seen { turn: self.turn, warbands: wbs[o].clone() }));
+                }
+            }
+        }
     }
 
     /// Give each seat its hero (`picks[seat]`; 0 = none): health and armor of its team.
@@ -590,6 +615,10 @@ impl<'a> Game<'a> {
             let (wb, sb) = self.warbands(b);
             let seed = self.rng.next_u64();
             let (out, ga, gb) = team_combat_full(self.db, &wa, &wb, cap, seed);
+            // what each side saw (assumption: both of the other team's warbands, as they went
+            // into the combat; in the real game a warband that never fought stays unseen)
+            self.teams[a].seen[b] = Some(std::sync::Arc::new(Seen { turn: self.turn, warbands: wb.clone() }));
+            self.teams[b].seen[a] = Some(std::sync::Arc::new(Seen { turn: self.turn, warbands: wa.clone() }));
             // Tess: the last opponent's warband (plain copies, the first fighter's)
             let plain = |w: &[Warband]| -> Vec<CardId> { w.first().map(|w| w.board.iter().map(|m| self.db.def(m.card).base.unwrap_or(m.card)).collect()).unwrap_or_default() };
             let (pa, pb) = (plain(&wb), plain(&wa));

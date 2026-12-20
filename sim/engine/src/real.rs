@@ -283,6 +283,9 @@ pub fn game_at_with<'a>(db: &'a CardDb, rg: &RealGame, i: usize, seed: u64, grow
         s.pending.clear();
     }
     g.eid = eid + 1_000;
+    // the other boards above are already the user's last-seen ones (aged): every team
+    // "saw" them now, so the honest features use them as they are
+    g.see_all_now();
     (g, 0, gaps)
 }
 
