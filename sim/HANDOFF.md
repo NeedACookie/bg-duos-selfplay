@@ -248,7 +248,10 @@ Latest (expert3 fine + carry + effect 3):
     `rating::arena_with`).
 - First check (60 lobbies, measured): leaky expert3 fine 0.94 ± 0.17 places better than
   honest. Interleaving changes every game, so all earlier numbers are pre-fix.
-- Next measurements (need the user's go-ahead for long runs; run with `nice`):
+- **Running (started 2026-12-20, user approved), in this order** → logs in
+  `sim/data/expert/`: `versus_honest_leak.log`, `versus_honest_rank.log`,
+  `versus_honest_partner_curve.log`, `realturns_honest.log` (report
+  `sim/data/real/turns_on_real_games.expert3_fine_honest.md`, local only):
   1. `versus` honest vs `:leak` expert3 fine, 20k lobbies: size of the leak.
   2. honest expert3 / expert4_w0 / expert1 / gen4 (fine), 20k lobbies; also with
      `partner=curve` (one-seat cross-play).
