@@ -1,7 +1,10 @@
 //! Rating harness: play many lobbies between bot types and measure them.
 //!
 //! Each lobby gives every team one entrant (both Duos seats play the same bot), drawn so
-//! each entrant fills about the same number of teams. Measures:
+//! each entrant fills about the same number of teams. With a `partner` (Duos, `arena_with`)
+//! an entrant plays one seat of its team and the partner bot the other (which seat
+//! alternates by team and lobby): this measures how much one seat helps a teammate it
+//! wasn't trained with, instead of two copies of the same bot. Measures:
 //! - average place with a 95% interval (normal approximation);
 //! - a multiplayer Elo: each lobby counts as every pair of teams playing a match
 //!   (better place = win), K = 16 / (teams − 1), entrants start at 1500. Elo is simpler
@@ -38,6 +41,12 @@ pub struct Standing {
 
 /// Play `lobbies` games with the given entrants. `duos`: 4 teams of 2, else 8 of 1.
 pub fn arena(db: &CardDb, duos: bool, entrants: &[Entrant], lobbies: u64, seed: u64, threads: usize) -> (Vec<Standing>, Vec<LobbyResult>) {
+    arena_with(db, duos, entrants, None, lobbies, seed, threads)
+}
+
+/// `arena` where, with `partner` (Duos), each entrant fills one seat per team and `partner`
+/// the other.
+pub fn arena_with(db: &CardDb, duos: bool, entrants: &[Entrant], partner: Option<&Entrant>, lobbies: u64, seed: u64, threads: usize) -> (Vec<Standing>, Vec<LobbyResult>) {
     // threads take the next lobby from a shared counter (bots can differ a lot in speed)
     let next = std::sync::atomic::AtomicUsize::new(0);
     let mut results: Vec<Option<LobbyResult>> = vec![None; lobbies as usize];
@@ -49,7 +58,7 @@ pub fn arena(db: &CardDb, duos: bool, entrants: &[Entrant], lobbies: u64, seed: 
                 if i >= lobbies as usize {
                     return mine;
                 }
-                mine.push((i, play_lobby(db, duos, entrants, seed.wrapping_add((i as u64).wrapping_mul(0x9E37_79B9)))));
+                mine.push((i, play_lobby_with(db, duos, entrants, partner, seed.wrapping_add((i as u64).wrapping_mul(0x9E37_79B9)))));
             }
         })).collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
@@ -63,6 +72,11 @@ pub fn arena(db: &CardDb, duos: bool, entrants: &[Entrant], lobbies: u64, seed: 
 
 /// One lobby: assign entrants to teams in rotation (offset by the seed), play it out.
 pub fn play_lobby(db: &CardDb, duos: bool, entrants: &[Entrant], seed: u64) -> LobbyResult {
+    play_lobby_with(db, duos, entrants, None, seed)
+}
+
+/// `play_lobby` with an optional fixed partner for one seat of every team (Duos).
+pub fn play_lobby_with(db: &CardDb, duos: bool, entrants: &[Entrant], partner: Option<&Entrant>, seed: u64) -> LobbyResult {
     let mut g = Game::new(db, duos, seed);
     let n_teams = g.teams.len();
     let mut rng = crate::rng::Rng::new(seed ^ 0xA5A5);
@@ -70,9 +84,16 @@ pub fn play_lobby(db: &CardDb, duos: bool, entrants: &[Entrant], seed: u64) -> L
     let mut order: Vec<usize> = (0..n_teams).map(|t| (t + off) % entrants.len()).collect();
     rng.shuffle(&mut order);
     let mut bots: Vec<Box<dyn Bot>> = Vec::new();
+    let flip = rng.below(2);
     for s in 0..g.seats.len() {
         let t = g.seats[s].team;
-        bots.push((entrants[order[t]].make)(seed.wrapping_mul(31).wrapping_add(s as u64)));
+        let bseed = seed.wrapping_mul(31).wrapping_add(s as u64);
+        // with a partner: the entrant takes seat (t + flip) % 2 of its team
+        let k = g.teams[t].seats.iter().position(|&x| x == s).unwrap_or(0);
+        match partner {
+            Some(p) if duos && k != (t + flip) % 2 => bots.push((p.make)(bseed)),
+            _ => bots.push((entrants[order[t]].make)(bseed)),
+        }
     }
     let places = g.run(&mut bots);
     (0..n_teams).map(|t| (order[t], places[t])).collect()
