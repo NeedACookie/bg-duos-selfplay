@@ -206,6 +206,13 @@ Latest (expert3 fine + carry + effect 3):
   - Still privileged (documented, not fixed): planning shops are drawn from the real
     pool, which reflects opponents' cards; both opposing warbands count as seen even if
     only one fought.
+  - The expert collector had its own leak (candidate turns on copies with the game's
+    rng). Fixed in 7d5550d: candidates are turn policies chosen under a planning seed;
+    with `branch` (default) each play-out replays the turn from before the decision under
+    its own random state, so targets value the decision, not one end state
+    (`Group.branch`). Old groups = end-state values with the leak.
+  - Duos seats recruited one after another, so only the later seat could use a Pass the
+    same turn. Fixed in fe5fcf9: `Game::recruit_seats` interleaves one action per seat.
 
 1. **Synergy-aware decisions.** Fixed scripted plans plus one-step network judgement
    can't find multi-step combo lines or know which engine pieces to keep. Options:
@@ -233,17 +240,24 @@ Latest (expert3 fine + carry + effect 3):
 - Public repo: https://github.com/NeedACookie/bg-duos-selfplay (code, docs, networks; no
   personal data or client files; see `.gitignore`). The old full history is the local
   branch `private-history`; never push it.
-- Work branch `rng-honest` (priority 0 from the Astra discussion): honest planning,
-  honest features, paired SE in `versus` (done, 198 tests pass).
+- Done (merged into `main`; 202 tests pass):
+  - honest planning (`ValueBot.honest`, `plan_seeds`) and honest features (`Team::seen`);
+  - honest expert collection (`Collect.branch`, `expert collect branch=1`);
+  - interleaved Duos shopping (`Game::recruit_seats`; two-way Pass test);
+  - paired per-lobby SE in `versus`; one-seat cross-play (`versus partner=curve|<net>`,
+    `rating::arena_with`).
+- First check (60 lobbies, measured): leaky expert3 fine 0.94 ± 0.17 places better than
+  honest. Interleaving changes every game, so all earlier numbers are pre-fix.
 - Next measurements (need the user's go-ahead for long runs; run with `nice`):
-  1. `versus` honest vs leaky expert3 fine, 20k lobbies: size of the leak.
-  2. honest expert3 / expert4_w0 / expert1 / gen4, all fine, 20k lobbies: the real ranking.
-  3. `realturns` with honest bots (bot turn and play-outs).
-- Then: Astra's diagnostic (§4 of astra_002: B, N_old, N_exp, R_old, R_exp on fresh
-  seeds; 20–30 late positions first) with a width-4 depth-6 diverse beam; recompute the
-  "30% ranking capture" on fresh seeds.
-- The public tree is 18 MB unpacked (measured).
-- Discussion with Astra: `ai_communication/` (astra_001/002, claude_001/002).
+  1. `versus` honest vs `:leak` expert3 fine, 20k lobbies: size of the leak.
+  2. honest expert3 / expert4_w0 / expert1 / gen4 (fine), 20k lobbies; also with
+     `partner=curve` (one-seat cross-play).
+  3. `realturns` with honest bots.
+- Then: the four-cell pilot (astra_002 §4 / astra_003 §3: N₀, N₁, R₀, R₁ on fresh seeds;
+  20–30 late positions, then ~100), and a "first point of divergence" log on the user's
+  missed combos (legal → generated → kept → ranked first).
+- Discussion with Astra: `ai_communication/` (astra_001–003, claude_001–002). The user
+  wants to go back to Astra after a milestone.
 
 ## 9. How to work here effectively
 

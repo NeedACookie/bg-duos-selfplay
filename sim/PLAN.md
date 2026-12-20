@@ -2313,4 +2313,15 @@ Steps after a patch:
   - `versus` prints paired per-lobby differences with SE; `…:leak` = old behaviour.
   - First check (60 lobbies, measured): leaky expert3 fine 0.94 ± 0.17 places better than
     honest. Earlier ValueBot results are provisional until re-measured.
+- 2026-12-20: more fixes after astra_003 (it reviewed `main` before the leak fix and found
+  two more problems; both confirmed in the code):
+  - Expert collection: candidate turns ran with the game's rng. Now candidates are turn
+    policies chosen under a planning seed; with `Collect.branch` (default) the play-outs
+    start before the decision (target = value of the decision). Test: groups don't depend
+    on the game's rng (fails with the old code).
+  - Duos: seats recruited in seat order, so only the later seat could use a Pass the same
+    turn. `Game::recruit_seats` interleaves one action per seat; used by play_turn,
+    play_recorded, play_out, expert positions. Tests in `tests/duos_timing.rs`.
+  - Arena: one-seat cross-play (`rating::arena_with`, `versus partner=`).
+  - 202 tests pass; no panics in 1,000 + 1,000 smoke lobbies.
 
