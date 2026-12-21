@@ -313,7 +313,7 @@ Latest (expert3 fine + carry + effect 3):
      and a "first point of divergence" log on the user's missed combos.
   3. An honest expert round (`expert collect branch=1 net=expert1.json`), train from
      expert1, judge with both arenas (self-pair and partner=curve).
-- Discussion with Astra: `ai_communication/` (astra_001–004, claude_001–003).
+- Discussion with Astra: `ai_communication/` (astra_001–004, claude_001–004).
 
 ## 9. How to work here effectively
 
