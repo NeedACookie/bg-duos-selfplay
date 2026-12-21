@@ -9,7 +9,7 @@
 //! Data: from positions of self-play games (value bots, random turn and seat), a few
 //! different candidate turns: `value::plans` that lead to different actions (the
 //! network's favourite and random others) and, with `swaps`, the favourite's turn with one
-//! Buy / Sell / Pass changed (where the user's real turns beat the bot's). Each candidate's end-of-turn state is played
+//! step changed (where the user's real turns beat the bot's). Each candidate's end-of-turn state is played
 //! out `n` times with the same seeds for all candidates (value bots on every seat). Target
 //! = mean final place scaled to [0, 1]. Paired seeds make the differences inside a group
 //! far more precise than single values (`Group::se_diff`).
@@ -29,8 +29,9 @@
 //! realized end board gets `n` continuations. `bx`/`by` hold every realized board with its
 //! own mean (the label for a board evaluator); `ys` is the candidate's mean over all of them
 //! (the label for comparing decisions); `xs` is realization 0's board. A swap is "do this
-//! card action at step `at` if that card is there" (Buy / Sell / Pass of a card id), else
-//! the plan's own action; `swap_hit` is the share of realizations where it happened.
+//! action at step `at` if it is legal" (identified by [`sig`]: kind, card, target; since
+//! 2026-12-21 also spell targets, Refresh, Activate, Magnetize, hero powers and ending the
+//! turn early), else the plan's own action; `swap_hit` is the share of realizations where it happened.
 //! `dup` diagnoses deduplication: plan pairs that act alike under the planning random state,
 //! and how many of them act differently under 2 other random states.
 //! `branch = false`: one end state per candidate (under the planning random state) is
@@ -64,10 +65,13 @@ pub struct Group {
     pub ys: Vec<f32>,
     /// Plan index of each candidate.
     pub plans: Vec<u16>,
-    /// Whether a candidate is a swap (the favourite plan with one Buy / Sell / Pass
+    /// Whether a candidate is a swap (the favourite plan with one step
     /// changed); empty in data collected before swaps existed.
     #[serde(default)]
     pub swap: Vec<bool>,
+    /// Per candidate: the swapped-in action's signature ([`sig`]; None for plans).
+    #[serde(default)]
+    pub swap_sig: Vec<Option<Sig>>,
     /// Mean standard error of a candidate's difference to the group mean (scaled units).
     pub se_diff: f32,
     /// Collected honestly with play-outs from before the decision (see module docs); false
@@ -96,7 +100,7 @@ pub struct Collect {
     /// Candidate plans per position (at most; the favourite included).
     pub cands: usize,
     /// Extra swap candidates per position (at most): the favourite plan's turn with one
-    /// Buy / Sell / Pass decision changed to another, the plan finishing the turn.
+    /// step changed to another action ([`sig`]), the plan finishing the turn.
     pub swaps: usize,
     /// Play-outs per candidate (branch: continuations per realized board).
     pub n: usize,
@@ -117,7 +121,7 @@ pub struct Collect {
 /// of that turn's shop phase (nobody has acted yet; seats shop interleaved). The candidate
 /// turns are then played for `seat` alone and the others shop after it in the play-outs
 /// (an approximation: within that turn only the teammate can react to `seat`'s passes).
-fn position<'a>(db: &'a CardDb, net: &Arc<Mlp>, c: &Collect, gs: u64) -> Option<(Game<'a>, usize)> {
+pub(crate) fn position<'a>(db: &'a CardDb, net: &Arc<Mlp>, c: &Collect, gs: u64) -> Option<(Game<'a>, usize)> {
     let mut g = Game::new(db, c.duos, gs);
     let mut r = Rng::new(gs ^ 0xE4E7);
     let lo = c.min_turn.clamp(1, c.max_turn);
@@ -143,20 +147,37 @@ fn position<'a>(db: &'a CardDb, net: &Arc<Mlp>, c: &Collect, gs: u64) -> Option<
     None
 }
 
-/// A changed step: at step `at`, Buy / Sell / Pass (`kind` 0 / 1 / 2) of card `card`, if a
-/// slot holds that card (else the plan's own action).
+/// A changed step: at step `at`, play the legal action with signature `sig` (see
+/// [`sig`]) if there is one (else the plan's own action).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Swap {
     pub at: usize,
-    pub kind: u8,
-    pub card: crate::cards::CardId,
+    pub sig: Sig,
 }
 
-fn kind_of(a: Action) -> Option<u8> {
+/// An action identified across random states: (kind, card, target index). Kinds: 0 Buy,
+/// 1 Sell, 2 Pass (card = the minion), 3 Refresh, 4 cast a spell (card, target), 5 Activate
+/// (board card, target), 6 Magnetize (hand card, board index), 7 / 8 hero power 1 / 2
+/// (target), 9 end the turn now (keep the gold and cards). Playing a minion to a position
+/// and moves are not swapped.
+pub type Sig = (u8, crate::cards::CardId, u8);
+
+pub fn sig(g: &Game, seat: usize, a: Action) -> Option<Sig> {
+    let s = &g.seats[seat];
     match a {
-        Action::Buy(_) => Some(0),
-        Action::Sell(_) => Some(1),
-        Action::Pass(_) => Some(2),
+        Action::Buy(i) => Some((0, *s.shop.get(i as usize)?, 0)),
+        Action::Sell(i) => Some((1, s.board.get(i as usize)?.card, 0)),
+        Action::Pass(i) => Some((2, s.hand.get(i as usize)?.card, 0)),
+        Action::Refresh => Some((3, 0, 0)),
+        Action::Play(h, t) => {
+            let c = s.hand.get(h as usize)?.card;
+            (g.db.def(c).ctype == crate::cards::CardType::Spell).then_some((4, c, t))
+        }
+        Action::Activate(i, j) => Some((5, s.board.get(i as usize)?.card, j)),
+        Action::Magnetize(h, b) => Some((6, s.hand.get(h as usize)?.card, b)),
+        Action::HeroPower(t) => Some((7, 0, t)),
+        Action::HeroPower2(t) => Some((8, 0, t)),
+        Action::EndTurn => Some((9, 0, 0)),
         _ => None,
     }
 }
@@ -166,7 +187,7 @@ fn kind_of(a: Action) -> Option<u8> {
 struct Rec {
     plan: CurveBot,
     acts: Vec<Action>,
-    legal: Vec<Vec<(Action, crate::cards::CardId)>>,
+    legal: Vec<Vec<(Action, Sig)>>,
     swap: Option<Swap>,
     hit: bool,
 }
@@ -176,14 +197,13 @@ impl Bot for Rec {
         let mut a = self.plan.act(g, s, l);
         match self.swap {
             Some(w) if w.at == self.acts.len() => {
-                if let Some(&b) = l.iter().find(|&&b| b != a && kind_of(b) == Some(w.kind) && crate::value::action_card(g, s, b) == Some(w.card)) {
+                if let Some(&b) = l.iter().find(|&&b| b != a && sig(g, s, b) == Some(w.sig)) {
                     a = b;
                     self.hit = true;
                 }
             }
             Some(_) => {}
-            None => self.legal.push(l.iter().filter_map(|&b| Some((b, crate::value::action_card(g, s, b)?)))
-                .filter(|(b, _)| kind_of(*b).is_some()).collect()),
+            None => self.legal.push(l.iter().filter_map(|&b| Some((b, sig(g, s, b)?))).collect()),
         }
         self.acts.push(a);
         a
@@ -202,14 +222,20 @@ fn run<'a>(p: &Game<'a>, seat: usize, plan: &CurveBot, swap: Option<Swap>, seed:
 }
 
 /// A candidate turn policy: plan index and an optional swap.
-type Cand = (usize, Option<Swap>);
+pub(crate) type Cand = (usize, Option<Swap>);
+
+/// The collector's swap kinds: Buy / Sell / Pass of a card (the "original" candidate set).
+pub fn original_kind(k: u8) -> bool {
+    k <= 2
+}
 
 /// The distinct candidate turns from a position: (candidate, end state under the planning
 /// random state `ps_seed`, the seat shopping alone). The network's favourite plan first,
 /// then up to `cands - 1` random other plans and up to `swaps` random swaps of the
-/// favourite (one Buy / Sell / Pass step changed to that of another card). Also returns
+/// favourite (one step changed to another action whose [`sig`] kind passes `kinds`).
+/// Also returns
 /// the deduplication check (see `Group::dup`).
-fn candidates<'a>(p: &Game<'a>, seat: usize, net: &Mlp, cands: usize, swaps: usize, rng: &mut Rng, ps_seed: u64) -> (Vec<(Cand, Game<'a>)>, [u32; 2]) {
+pub(crate) fn candidates<'a>(p: &Game<'a>, seat: usize, net: &Mlp, cands: usize, swaps: usize, kinds: fn(u8) -> bool, rng: &mut Rng, ps_seed: u64) -> (Vec<(Cand, Game<'a>)>, [u32; 2]) {
     let ps = plans(p.duos);
     let mut seen: Vec<Vec<Action>> = Vec::new();
     let mut all: Vec<(f32, usize, Game<'a>, Rec)> = Vec::new();
@@ -243,8 +269,9 @@ fn candidates<'a>(p: &Game<'a>, seat: usize, net: &Mlp, cands: usize, swaps: usi
     let fav = &all[best].3;
     let mut alts: Vec<Swap> = Vec::new();
     for (t, l) in fav.legal.iter().enumerate() {
-        for &(a, card) in l.iter().filter(|(a, _)| *a != fav.acts[t]) {
-            let w = Swap { at: t, kind: kind_of(a).unwrap(), card };
+        let own = fav.legal[t].iter().find(|(a, _)| *a == fav.acts[t]).map(|x| x.1);
+        for &(_, sg) in l.iter().filter(|(a, sg)| *a != fav.acts[t] && Some(*sg) != own && kinds(sg.0)) {
+            let w = Swap { at: t, sig: sg };
             if !alts.contains(&w) {
                 alts.push(w);
             }
@@ -277,16 +304,38 @@ fn candidates<'a>(p: &Game<'a>, seat: usize, net: &Mlp, cands: usize, swaps: usi
 /// is a value bot, all shopping interleaved. Returns the end state (all seats done) and
 /// whether the swap happened.
 fn realize<'a>(p: &Game<'a>, seat: usize, plan: &CurveBot, swap: Option<Swap>, net: &Arc<Mlp>, seed: u64) -> (Game<'a>, bool) {
+    let mut rec = Rec { plan: plan.clone(), acts: Vec::new(), legal: Vec::new(), swap, hit: false };
+    let g1 = realize_with(p, seat, &mut rec, net, seed);
+    (g1, swap.is_none() || rec.hit)
+}
+
+/// A swap policy as a bot (for [`realize_with`]); `hit` tells whether the swap happened.
+pub(crate) fn swap_bot(plan: &CurveBot, swap: Option<Swap>) -> impl Bot + SwapHit {
+    Rec { plan: plan.clone(), acts: Vec::new(), legal: Vec::new(), swap, hit: false }
+}
+
+pub(crate) trait SwapHit {
+    fn hit(&self) -> bool;
+}
+
+impl SwapHit for Rec {
+    fn hit(&self) -> bool {
+        self.swap.is_none() || self.hit
+    }
+}
+
+/// One realization of `seat`'s turn played by `bot` from position `p` under random state
+/// `seed`; every other living seat is a value bot, all shopping interleaved.
+pub(crate) fn realize_with<'a>(p: &Game<'a>, seat: usize, bot: &mut dyn Bot, net: &Arc<Mlp>, seed: u64) -> Game<'a> {
     let mut g1 = p.clone();
     g1.log.clear();
     g1.rng = Rng::new(seed);
-    let mut rec = Rec { plan: plan.clone(), acts: Vec::new(), legal: Vec::new(), swap, hit: false };
     let mut others: Vec<ValueBot> = (0..g1.seats.len())
         .map(|s| ValueBot::new(Some(net.clone()), g1.duos, 0.0, seed ^ ((s as u64 + 1) << 44))).collect();
     let waiting = g1.waiting_seats();
     let mut legal = Vec::new();
     {
-        let mut mine = Some(&mut rec);
+        let mut mine = Some(bot);
         let mut bs: Vec<&mut dyn Bot> = Vec::with_capacity(others.len());
         for (s, b) in others.iter_mut().enumerate() {
             match (s == seat, mine.take()) {
@@ -299,7 +348,7 @@ fn realize<'a>(p: &Game<'a>, seat: usize, plan: &CurveBot, swap: Option<Swap>, n
         }
         g1.recruit_seats(&waiting, &mut bs, &mut legal);
     }
-    (g1, swap.is_none() || rec.hit)
+    g1
 }
 
 /// One group from self-play game `i` (None if the position or its candidates fail).
@@ -314,7 +363,7 @@ pub fn group(db: &CardDb, net: &Arc<Mlp>, c: &Collect, i: u64) -> Option<Group> 
 pub fn group_at(net: &Arc<Mlp>, c: &Collect, p: &Game, seat: usize, gs: u64) -> Option<Group> {
     let mut rng = Rng::new(gs ^ 0xCA4D);
     let ps_seed = rng.next_u64();
-    let (cs, dup) = candidates(p, seat, net, c.cands, c.swaps, &mut rng, ps_seed);
+    let (cs, dup) = candidates(p, seat, net, c.cands, c.swaps, original_kind, &mut rng, ps_seed);
     if cs.len() < 2 {
         return None;
     }
@@ -372,6 +421,7 @@ pub fn group_at(net: &Arc<Mlp>, c: &Collect, p: &Game, seat: usize, gs: u64) -> 
         ys,
         plans: cs.iter().map(|((k, _), _)| *k as u16).collect(),
         swap: cs.iter().map(|((_, a), _)| a.is_some()).collect(),
+        swap_sig: cs.iter().map(|((_, a), _)| a.map(|w| w.sig)).collect(),
         se_diff: se / m as f32,
         branch: c.branch,
         bx,

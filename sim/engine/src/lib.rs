@@ -32,6 +32,7 @@ pub mod features;
 pub mod value;
 pub mod real;
 pub mod expert;
+pub mod pilot;
 
 pub use cards::{CardDb, CardId};
 pub use combat::{Combat, Outcome, Side};
