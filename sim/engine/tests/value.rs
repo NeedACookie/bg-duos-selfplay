@@ -312,3 +312,45 @@ fn honest_features_see_only_the_boards_met_in_combat() {
     assert_eq!(features::encode(&g, 0, 2), features::encode(&buffed, 0, 2));
     assert_ne!(features::encode_with(&g, 0, 2, false), features::encode_with(&buffed, 0, 2, false));
 }
+
+#[test]
+fn honest_choices_ignore_opponents_unseen_purchases() {
+    // astra_004: same public history, different hidden opponent purchases since the last
+    // combat (their boards and hands now) -> the same honest decision. Known limit, not
+    // tested here: the planning shops still come from the real pool, which those
+    // purchases would deplete (documented in HANDOFF §7 problem 0).
+    let net = Arc::new(Mlp::new(&[features::N, 16, 1], 8));
+    let mut checked = 0;
+    for seed in 0..4u64 {
+        let mut g = Game::new(db(), true, 700 + seed);
+        let mut bots: Vec<CurveBot> = (0..g.seats.len()).map(|_| CurveBot::standard()).collect();
+        let mut legal = Vec::new();
+        while !g.over() && g.turn < 18 {
+            let living = g.begin_turn();
+            if g.turn >= 6 && living.contains(&0) && g.seats[0].discover.is_empty() {
+                let mut other = g.clone();
+                for s in 2..other.seats.len() {
+                    for m in other.seats[s].board.iter_mut() {
+                        m.atk += 30;
+                        m.hp += 30;
+                        m.max_hp += 30;
+                    }
+                    other.seats[s].hand.clear();
+                }
+                g.clone().legal(0, &mut legal);
+                let pick = |x: &Game| {
+                    let mut b = ValueBot::new(Some(net.clone()), true, 0.0, 9 + seed);
+                    b.fine = true;
+                    b.act(x, 0, &legal)
+                };
+                assert_eq!(pick(&g), pick(&other), "lobby {seed} turn {}", g.turn);
+                checked += 1;
+            }
+            for s in living {
+                g.recruit(s, &mut bots[s], &mut legal);
+            }
+            g.end_turn();
+        }
+    }
+    assert!(checked > 10);
+}

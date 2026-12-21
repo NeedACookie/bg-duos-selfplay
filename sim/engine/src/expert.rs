@@ -20,9 +20,19 @@
 //! starts from the position before the decision: the candidate's turn is played under
 //! random state j (the same j for every candidate), so its refreshes and Discovers are
 //! resolved by chance and the plan reacts to what it gets; then the game is played out.
-//! The target is the value of the decision, not of one lucky end state. `xs` holds the
-//! end state under play-out 0. A swap plays its changed action at the same step index
-//! when legal (an approximation of "the same decision" after different shops).
+//! The target is the value of the decision, not of one lucky end state.
+//!
+//! Per-board labels and interleaving (2026-12-21, after astra_004): with `branch`, each
+//! candidate's turn is realized `reals` times (realization r under random state r, shared
+//! by all candidates) with every seat shopping interleaved (`Game::recruit_seats`; the
+//! other seats are value bots), so a teammate's pass can come back within the turn. Each
+//! realized end board gets `n` continuations. `bx`/`by` hold every realized board with its
+//! own mean (the label for a board evaluator); `ys` is the candidate's mean over all of them
+//! (the label for comparing decisions); `xs` is realization 0's board. A swap is "do this
+//! card action at step `at` if that card is there" (Buy / Sell / Pass of a card id), else
+//! the plan's own action; `swap_hit` is the share of realizations where it happened.
+//! `dup` diagnoses deduplication: plan pairs that act alike under the planning random state,
+//! and how many of them act differently under 2 other random states.
 //! `branch = false`: one end state per candidate (under the planning random state) is
 //! played out, as before; this measures the value of having that end state. Groups
 //! collected before this change also kept the game's rng in the candidate turns (a leak).
@@ -64,6 +74,19 @@ pub struct Group {
     /// for older data.
     #[serde(default)]
     pub branch: bool,
+    /// Per candidate, per realization: the realized end board's features and its own mean
+    /// played-out place in [0, 1] (branch mode; empty otherwise).
+    #[serde(default)]
+    pub bx: Vec<Vec<Vec<f32>>>,
+    #[serde(default)]
+    pub by: Vec<Vec<f32>>,
+    /// Per candidate: share of realizations in which its swap was executed (1 for plans).
+    #[serde(default)]
+    pub swap_hit: Vec<f32>,
+    /// Deduplication check: [plan pairs alike under the planning state, of which differ
+    /// under 2 other states].
+    #[serde(default)]
+    pub dup: [u32; 2],
 }
 
 /// Collection settings.
@@ -75,8 +98,10 @@ pub struct Collect {
     /// Extra swap candidates per position (at most): the favourite plan's turn with one
     /// Buy / Sell / Pass decision changed to another, the plan finishing the turn.
     pub swaps: usize,
-    /// Play-outs per candidate.
+    /// Play-outs per candidate (branch: continuations per realized board).
     pub n: usize,
+    /// Branch mode: realizations of each candidate's turn.
+    pub reals: usize,
     /// Exploration of the self-play bots that lead to the positions.
     pub eps: f32,
     /// Positions are taken at turns min_turn..=max_turn (uniformly).
@@ -118,22 +143,47 @@ fn position<'a>(db: &'a CardDb, net: &Arc<Mlp>, c: &Collect, gs: u64) -> Option<
     None
 }
 
-/// Follows a plan, records its actions and the legal actions at each step, and at step
-/// `at` plays `alt` instead (if legal).
+/// A changed step: at step `at`, Buy / Sell / Pass (`kind` 0 / 1 / 2) of card `card`, if a
+/// slot holds that card (else the plan's own action).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Swap {
+    pub at: usize,
+    pub kind: u8,
+    pub card: crate::cards::CardId,
+}
+
+fn kind_of(a: Action) -> Option<u8> {
+    match a {
+        Action::Buy(_) => Some(0),
+        Action::Sell(_) => Some(1),
+        Action::Pass(_) => Some(2),
+        _ => None,
+    }
+}
+
+/// Follows a plan, records its actions (and, without a swap, the legal card actions at each
+/// step with their cards), and applies `swap`.
 struct Rec {
     plan: CurveBot,
     acts: Vec<Action>,
-    legal: Vec<Vec<Action>>,
-    alt: Option<(usize, Action)>,
+    legal: Vec<Vec<(Action, crate::cards::CardId)>>,
+    swap: Option<Swap>,
+    hit: bool,
 }
 
 impl Bot for Rec {
     fn act(&mut self, g: &Game, s: usize, l: &[Action]) -> Action {
         let mut a = self.plan.act(g, s, l);
-        match self.alt {
-            Some((at, alt)) if at == self.acts.len() && l.contains(&alt) => a = alt,
+        match self.swap {
+            Some(w) if w.at == self.acts.len() => {
+                if let Some(&b) = l.iter().find(|&&b| b != a && kind_of(b) == Some(w.kind) && crate::value::action_card(g, s, b) == Some(w.card)) {
+                    a = b;
+                    self.hit = true;
+                }
+            }
             Some(_) => {}
-            None => self.legal.push(l.to_vec()),
+            None => self.legal.push(l.iter().filter_map(|&b| Some((b, crate::value::action_card(g, s, b)?)))
+                .filter(|(b, _)| kind_of(*b).is_some()).collect()),
         }
         self.acts.push(a);
         a
@@ -142,29 +192,38 @@ impl Bot for Rec {
 
 /// Play `plan` (with an optional changed step) for `seat` on a copy of `p`, under random
 /// state `seed` (never the game's own: that would show the real future shops).
-fn run<'a>(p: &Game<'a>, seat: usize, plan: &CurveBot, alt: Option<(usize, Action)>, seed: u64) -> (Game<'a>, Rec) {
+fn run<'a>(p: &Game<'a>, seat: usize, plan: &CurveBot, swap: Option<Swap>, seed: u64) -> (Game<'a>, Rec) {
     let mut g1 = p.clone();
     g1.rng = Rng::new(seed);
-    let mut rec = Rec { plan: plan.clone(), acts: Vec::new(), legal: Vec::new(), alt };
+    let mut rec = Rec { plan: plan.clone(), acts: Vec::new(), legal: Vec::new(), swap, hit: false };
     let mut legal = Vec::new();
     g1.recruit(seat, &mut rec, &mut legal);
     (g1, rec)
 }
 
-/// A candidate turn policy: plan index and an optional (step, action) swap.
-type Cand = (usize, Option<(usize, Action)>);
+/// A candidate turn policy: plan index and an optional swap.
+type Cand = (usize, Option<Swap>);
 
 /// The distinct candidate turns from a position: (candidate, end state under the planning
-/// random state `ps`). The network's favourite plan first, then up to `cands - 1` random
-/// other plans and up to `swaps` random swaps of the favourite (one Buy / Sell / Pass step
-/// changed to another).
-fn candidates<'a>(p: &Game<'a>, seat: usize, net: &Mlp, cands: usize, swaps: usize, rng: &mut Rng, ps_seed: u64) -> Vec<(Cand, Game<'a>)> {
+/// random state `ps_seed`, the seat shopping alone). The network's favourite plan first,
+/// then up to `cands - 1` random other plans and up to `swaps` random swaps of the
+/// favourite (one Buy / Sell / Pass step changed to that of another card). Also returns
+/// the deduplication check (see `Group::dup`).
+fn candidates<'a>(p: &Game<'a>, seat: usize, net: &Mlp, cands: usize, swaps: usize, rng: &mut Rng, ps_seed: u64) -> (Vec<(Cand, Game<'a>)>, [u32; 2]) {
     let ps = plans(p.duos);
     let mut seen: Vec<Vec<Action>> = Vec::new();
     let mut all: Vec<(f32, usize, Game<'a>, Rec)> = Vec::new();
+    // dedup check: plans that act alike under ps_seed, re-run under 2 other states
+    let mut dup = [0u32; 2];
+    let extra = [ps_seed ^ 0x1111_2222_3333_4444, ps_seed ^ 0x5555_6666_7777_8888];
     for (k, plan) in ps.iter().enumerate() {
         let (g1, rec) = run(p, seat, plan, None, ps_seed);
-        if seen.contains(&rec.acts) {
+        if let Some(j) = seen.iter().position(|x| *x == rec.acts) {
+            dup[0] += 1;
+            let rep = all[j].1;
+            if extra.iter().any(|&sd| run(p, seat, plan, None, sd).1.acts != run(p, seat, &ps[rep], None, sd).1.acts) {
+                dup[1] += 1;
+            }
             continue;
         }
         seen.push(rec.acts.clone());
@@ -172,7 +231,7 @@ fn candidates<'a>(p: &Game<'a>, seat: usize, net: &Mlp, cands: usize, swaps: usi
         all.push((v, k, g1, rec));
     }
     if all.is_empty() {
-        return Vec::new();
+        return (Vec::new(), dup);
     }
     let best = (0..all.len()).min_by(|&a, &b| all[a].0.total_cmp(&all[b].0)).unwrap();
     let mut order: Vec<usize> = (0..all.len()).filter(|&i| i != best).collect();
@@ -182,25 +241,27 @@ fn candidates<'a>(p: &Game<'a>, seat: usize, net: &Mlp, cands: usize, swaps: usi
     // swaps of the favourite: every (step, other card action) pair, then a random sample
     let kb = all[best].1;
     let fav = &all[best].3;
-    let card = |a: &Action| matches!(a, Action::Buy(_) | Action::Sell(_) | Action::Pass(_));
-    let mut alts: Vec<(usize, Action)> = Vec::new();
+    let mut alts: Vec<Swap> = Vec::new();
     for (t, l) in fav.legal.iter().enumerate() {
-        for a in l.iter().filter(|a| card(a) && **a != fav.acts[t]) {
-            alts.push((t, *a));
+        for &(a, card) in l.iter().filter(|(a, _)| *a != fav.acts[t]) {
+            let w = Swap { at: t, kind: kind_of(a).unwrap(), card };
+            if !alts.contains(&w) {
+                alts.push(w);
+            }
         }
     }
     rng.shuffle(&mut alts);
     let mut swapped: Vec<(Cand, Game<'a>)> = Vec::new();
-    for alt in alts {
+    for w in alts {
         if swapped.len() >= swaps {
             break;
         }
-        let (g1, rec) = run(p, seat, &ps[kb], Some(alt), ps_seed);
-        if seen.contains(&rec.acts) {
+        let (g1, rec) = run(p, seat, &ps[kb], Some(w), ps_seed);
+        if !rec.hit || seen.contains(&rec.acts) {
             continue;
         }
         seen.push(rec.acts);
-        swapped.push(((kb, Some(alt)), g1));
+        swapped.push(((kb, Some(w)), g1));
     }
     let mut slots: Vec<Option<(f32, usize, Game<'a>, Rec)>> = all.into_iter().map(Some).collect();
     let mut out: Vec<(Cand, Game<'a>)> = order.into_iter().map(|i| {
@@ -208,7 +269,37 @@ fn candidates<'a>(p: &Game<'a>, seat: usize, net: &Mlp, cands: usize, swaps: usi
         ((k, None), g)
     }).collect();
     out.extend(swapped);
-    if out.len() < 2 { Vec::new() } else { out }
+    if out.len() < 2 { (Vec::new(), dup) } else { (out, dup) }
+}
+
+/// One realization of candidate `cand`'s turn from position `p` (turn start, nobody has
+/// acted) under random state `seed`: `seat` follows the candidate, every other living seat
+/// is a value bot, all shopping interleaved. Returns the end state (all seats done) and
+/// whether the swap happened.
+fn realize<'a>(p: &Game<'a>, seat: usize, plan: &CurveBot, swap: Option<Swap>, net: &Arc<Mlp>, seed: u64) -> (Game<'a>, bool) {
+    let mut g1 = p.clone();
+    g1.log.clear();
+    g1.rng = Rng::new(seed);
+    let mut rec = Rec { plan: plan.clone(), acts: Vec::new(), legal: Vec::new(), swap, hit: false };
+    let mut others: Vec<ValueBot> = (0..g1.seats.len())
+        .map(|s| ValueBot::new(Some(net.clone()), g1.duos, 0.0, seed ^ ((s as u64 + 1) << 44))).collect();
+    let waiting = g1.waiting_seats();
+    let mut legal = Vec::new();
+    {
+        let mut mine = Some(&mut rec);
+        let mut bs: Vec<&mut dyn Bot> = Vec::with_capacity(others.len());
+        for (s, b) in others.iter_mut().enumerate() {
+            match (s == seat, mine.take()) {
+                (true, Some(r)) => bs.push(r),
+                (_, r) => {
+                    mine = r;
+                    bs.push(b);
+                }
+            }
+        }
+        g1.recruit_seats(&waiting, &mut bs, &mut legal);
+    }
+    (g1, swap.is_none() || rec.hit)
 }
 
 /// One group from self-play game `i` (None if the position or its candidates fail).
@@ -218,45 +309,62 @@ pub fn group(db: &CardDb, net: &Arc<Mlp>, c: &Collect, i: u64) -> Option<Group> 
     group_at(net, c, &p, seat, gs)
 }
 
-/// The group for position `p` (before `seat`'s turn); `gs` seeds everything, so the result
-/// doesn't depend on `p`'s own random state.
+/// The group for position `p` (turn start, before anyone's shop turn); `gs` seeds
+/// everything, so the result doesn't depend on `p`'s own random state.
 pub fn group_at(net: &Arc<Mlp>, c: &Collect, p: &Game, seat: usize, gs: u64) -> Option<Group> {
     let mut rng = Rng::new(gs ^ 0xCA4D);
     let ps_seed = rng.next_u64();
-    let cs = candidates(p, seat, net, c.cands, c.swaps, &mut rng, ps_seed);
+    let (cs, dup) = candidates(p, seat, net, c.cands, c.swaps, &mut rng, ps_seed);
     if cs.len() < 2 {
         return None;
     }
     let teams = (p.teams.len() - 1).max(1) as f32;
     let all_plans = plans(p.duos);
-    let mut xs: Vec<Vec<f32>> = cs.iter().map(|(_, g)| features::encode(g, seat, 2)).collect();
-    // places[k][j]: candidate k, play-out j (same seed j for every candidate)
-    let places: Vec<Vec<f32>> = cs.iter().enumerate().map(|(k, ((pk, alt), g))| {
-        (0..c.n).map(|j| {
-            let seed = gs ^ (j as u64 + 1).wrapping_mul(0x2545_F491_4F6C_DD1D);
-            let place = if c.branch {
-                // the decision from the position before it: this play-out's random state
-                // resolves the turn's chance events, the plan reacts, then the game goes on
-                let (end, _) = run(p, seat, &all_plans[*pk], *alt, seed);
-                if j == 0 {
-                    xs[k] = features::encode(&end, seat, 2);
-                }
-                play_out(&end, seat, None, net, seed ^ 0x6A09_E667_F3BC_C908)
-            } else {
-                play_out(g, seat, None, net, seed)
-            };
-            (place as f32 - 1.0) / teams
-        }).collect()
-    }).collect();
-    let ys: Vec<f32> = places.iter().map(|v| v.iter().sum::<f32>() / c.n as f32).collect();
-    // SE of each candidate's difference to the group mean, from the paired play-outs
     let m = cs.len();
+    let mut xs: Vec<Vec<f32>> = cs.iter().map(|(_, g)| features::encode(g, seat, 2)).collect();
+    let (mut bx, mut by, mut hit) = (vec![Vec::new(); m], vec![Vec::new(); m], vec![1.0f32; m]);
+    // places[k][j]: candidate k, play-out j (the same seeds j for every candidate)
+    let places: Vec<Vec<f32>> = if c.branch {
+        let reals = c.reals.max(1);
+        cs.iter().enumerate().map(|(k, ((pk, w), _))| {
+            let mut v = Vec::with_capacity(reals * c.n);
+            let mut hits = 0;
+            for r in 0..reals {
+                let rs = gs ^ (r as u64 + 1).wrapping_mul(0x2545_F491_4F6C_DD1D);
+                let (end, h) = realize(p, seat, &all_plans[*pk], *w, net, rs);
+                hits += h as usize;
+                let x = features::encode(&end, seat, 2);
+                let mut sum = 0.0;
+                for j in 0..c.n {
+                    let cs_ = rs ^ (j as u64 + 1).wrapping_mul(0x6A09_E667_F3BC_C908);
+                    let y = (play_out(&end, seat, None, net, cs_) as f32 - 1.0) / teams;
+                    sum += y;
+                    v.push(y);
+                }
+                if r == 0 {
+                    xs[k] = x.clone();
+                }
+                bx[k].push(x);
+                by[k].push(sum / c.n.max(1) as f32);
+            }
+            hit[k] = hits as f32 / reals as f32;
+            v
+        }).collect()
+    } else {
+        cs.iter().map(|(_, g)| (0..c.n).map(|j| {
+            let seed = gs ^ (j as u64 + 1).wrapping_mul(0x2545_F491_4F6C_DD1D);
+            (play_out(g, seat, None, net, seed) as f32 - 1.0) / teams
+        }).collect()).collect()
+    };
+    let n = places[0].len();
+    let ys: Vec<f32> = places.iter().map(|v| v.iter().sum::<f32>() / n as f32).collect();
+    // SE of each candidate's difference to the group mean, from the paired play-outs
     let mut se = 0.0;
     for k in 0..m {
-        let d: Vec<f32> = (0..c.n).map(|j| places[k][j] - (0..m).map(|q| places[q][j]).sum::<f32>() / m as f32).collect();
-        let dm = d.iter().sum::<f32>() / c.n as f32;
-        let var = d.iter().map(|v| (v - dm).powi(2)).sum::<f32>() / (c.n.max(2) - 1) as f32;
-        se += (var / c.n as f32).sqrt();
+        let d: Vec<f32> = (0..n).map(|j| places[k][j] - (0..m).map(|q| places[q][j]).sum::<f32>() / m as f32).collect();
+        let dm = d.iter().sum::<f32>() / n as f32;
+        let var = d.iter().map(|v| (v - dm).powi(2)).sum::<f32>() / (n.max(2) - 1) as f32;
+        se += (var / n as f32).sqrt();
     }
     Some(Group {
         turn: p.turn,
@@ -266,6 +374,10 @@ pub fn group_at(net: &Arc<Mlp>, c: &Collect, p: &Game, seat: usize, gs: u64) -> 
         swap: cs.iter().map(|((_, a), _)| a.is_some()).collect(),
         se_diff: se / m as f32,
         branch: c.branch,
+        bx,
+        by,
+        swap_hit: hit,
+        dup,
     })
 }
 

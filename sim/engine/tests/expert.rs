@@ -38,7 +38,7 @@ fn a_group_holds_distinct_scored_candidates() {
     let db = CardDb::load_default();
     let path = format!("{}/../data/league/duos_2026-12-19/gen4.json", env!("CARGO_MANIFEST_DIR"));
     let net = Arc::new(features::fit_network(Mlp::load(std::path::Path::new(&path)).unwrap(), &db));
-    let c = Collect { duos: true, cands: 3, swaps: 2, n: 2, eps: 0.1, min_turn: 1, max_turn: 4, seed: 11, threads: 1, branch: false };
+    let c = Collect { duos: true, cands: 3, swaps: 2, n: 2, eps: 0.1, min_turn: 1, max_turn: 4, seed: 11, threads: 1, branch: false, reals: 1 };
     let gs: Vec<_> = (0..4).filter_map(|i| group(&db, &net, &c, i)).collect();
     assert!(!gs.is_empty());
     for g in &gs {
@@ -70,7 +70,7 @@ fn honest_groups_ignore_the_games_hidden_random_state() {
     let db = CardDb::load_default();
     let path = format!("{}/../data/league/duos_2026-12-19/gen4.json", env!("CARGO_MANIFEST_DIR"));
     let net = Arc::new(features::fit_network(Mlp::load(std::path::Path::new(&path)).unwrap(), &db));
-    let c = Collect { duos: true, cands: 3, swaps: 2, n: 2, eps: 0.0, min_turn: 1, max_turn: 4, seed: 11, threads: 1, branch: true };
+    let c = Collect { duos: true, cands: 3, swaps: 2, n: 2, eps: 0.0, min_turn: 1, max_turn: 4, seed: 11, threads: 1, branch: true, reals: 2 };
     let mut checked = 0;
     for gseed in 0..3u64 {
         let mut g = Game::new(&db, true, 500 + gseed);
@@ -94,6 +94,20 @@ fn honest_groups_ignore_the_games_hidden_random_state() {
                 assert_eq!(a.swap, b.swap);
                 assert_eq!(a.ys, b.ys);
                 assert_eq!(a.xs, b.xs);
+                // per-board labels: every realized board with its own mean; the candidate's
+                // mean is the mean of its boards' means (equal continuations per board)
+                assert_eq!(a.bx.len(), a.xs.len());
+                for k in 0..a.xs.len() {
+                    assert_eq!(a.bx[k].len(), 2);
+                    assert_eq!(a.bx[k][0], a.xs[k]);
+                    let m = a.by[k].iter().sum::<f32>() / a.by[k].len() as f32;
+                    assert!((m - a.ys[k]).abs() < 1e-5, "candidate {k}: {m} vs {}", a.ys[k]);
+                    assert!((0.0..=1.0).contains(&a.swap_hit[k]));
+                    if !a.swap[k] {
+                        assert_eq!(a.swap_hit[k], 1.0);
+                    }
+                }
+                assert!(a.dup[1] <= a.dup[0]);
                 checked += 1;
             }
             (None, None) => {}

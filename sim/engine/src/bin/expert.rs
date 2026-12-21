@@ -1,8 +1,12 @@
 //! Expert iteration with rollouts (see src/expert.rs).
-//!     cargo run --release --bin expert -- collect [games=2000] [cands=6] [swaps=0] [n=24] [eps=0.1]
+//!     cargo run --release --bin expert -- collect [games=2000] [cands=6] [swaps=0] [branch=1]
+//!         [reals=8] [n=4 (branch: continuations per realized board; else 24 play-outs)] [eps=0.1]
 //!         [min_turn=1] [max_turn=12] [seed=1] [net=<network.json>] [out=<groups.json>]
 //!     cargo run --release --bin expert -- train data=<a.json>[,<b.json>...] [from=<network.json>]
-//!         [w=4] [epochs=6] [lr=0.0003] [out=<network.json>]
+//!         [w=4] [epochs=6] [lr=0.0003] [labels=group|board] [out=<network.json>]
+//! `labels=board` (branch data): every realized end board with its own mean (a board
+//! evaluator), grouped by position; `group` (default): one board per candidate with the
+//! candidate's mean (see expert.rs on why that mixes a board with a policy's average).
 //!     cargo run --release --bin expert -- score data=<a.json>[,...] net=<a.json>[,<b.json>...]
 //! `train` holds out the last 10% of groups and prints the yardstick (expert::score) for
 //! the starting and the trained network on them.
@@ -31,7 +35,8 @@ fn main() {
         Some("collect") => {
             let net = Arc::new(load_net(&get("net").unwrap_or(gen4)));
             let c = Collect {
-                duos: true, cands: num("cands", 6.0) as usize, swaps: num("swaps", 0.0) as usize, n: num("n", 24.0) as usize, eps: num("eps", 0.1) as f32,
+                duos: true, cands: num("cands", 6.0) as usize, swaps: num("swaps", 0.0) as usize, eps: num("eps", 0.1) as f32,
+                n: num("n", if num("branch", 1.0) != 0.0 { 4.0 } else { 24.0 }) as usize, reals: num("reals", 8.0) as usize,
                 min_turn: num("min_turn", 1.0) as u32, max_turn: num("max_turn", 12.0) as u32, seed: num("seed", 1.0) as u64, threads,
                 branch: num("branch", 1.0) != 0.0,
             };
@@ -52,6 +57,14 @@ fn main() {
             println!("{} groups from {games} games in {:.0}s -> {}\nspread of candidates within a group: {:.3} places; \
                 noise (se of a difference): {:.3} places",
                 gs.len(), t0.elapsed().as_secs_f64(), out.display(), spread * 3.0, se * 3.0);
+            println!("(noise = SE of a candidate's difference to its group mean, in places; a pairwise difference is noisier)");
+            let sw: Vec<f32> = gs.iter().flat_map(|g| g.swap.iter().zip(&g.swap_hit).filter(|(w, _)| **w).map(|(_, h)| *h)).collect();
+            if !sw.is_empty() {
+                println!("swaps executed in {:.0}% of realizations", 100.0 * sw.iter().sum::<f32>() / sw.len() as f32);
+            }
+            let (d0, d1): (u32, u32) = gs.iter().fold((0, 0), |a, g| (a.0 + g.dup[0], a.1 + g.dup[1]));
+            println!("deduplicated plans: {d0}; of these acting differently under 2 other random states: {d1} ({:.0}%)",
+                100.0 * d1 as f64 / d0.max(1) as f64);
         }
         Some("train") => {
             let gs = load_data();
@@ -61,10 +74,18 @@ fn main() {
             let mut net = load_net(&from);
             let before = score(&net, va, 4);
             let (mut xs, mut ys, mut groups) = (Vec::new(), Vec::new(), Vec::new());
+            let board = get("labels").as_deref() == Some("board");
             for g in tr {
                 let start = xs.len();
-                xs.extend(g.xs.iter().cloned());
-                ys.extend(g.ys.iter().cloned());
+                if board && !g.bx.is_empty() {
+                    for (bx, by) in g.bx.iter().zip(&g.by) {
+                        xs.extend(bx.iter().cloned());
+                        ys.extend(by.iter().cloned());
+                    }
+                } else {
+                    xs.extend(g.xs.iter().cloned());
+                    ys.extend(g.ys.iter().cloned());
+                }
                 groups.push((start..xs.len()).collect::<Vec<usize>>());
             }
             let t = Train { epochs: num("epochs", 6.0) as usize, batch: 32, lr: num("lr", 3e-4) as f32, threads, seed: 7, ..Train::default() };

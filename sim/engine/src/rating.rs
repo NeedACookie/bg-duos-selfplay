@@ -166,7 +166,7 @@ pub fn paired(results: &[LobbyResult], a: usize, b: usize) -> (f64, f64, u64) {
 
 /// `paired` for every pair of entrants, as a text table.
 pub fn paired_table(names: &[String], results: &[LobbyResult]) -> String {
-    let mut s = String::from("paired (per lobby, a − b; negative = a better):\n");
+    let mut s = String::from("paired (per lobby, a − b; negative = a better; ± is one SE over the lobbies with both):\n");
     for a in 0..names.len() {
         for b in a + 1..names.len() {
             let (m, se, n) = paired(results, a, b);
@@ -179,7 +179,7 @@ pub fn paired_table(names: &[String], results: &[LobbyResult]) -> String {
 pub fn table(st: &[Standing]) -> String {
     let mut v = st.to_vec();
     v.sort_by(|a, b| a.mean_place.total_cmp(&b.mean_place));
-    let mut s = format!("{:<22} {:>7} {:>14} {:>7} {:>7} {:>9}\n", "bot", "teams", "mean place", "1st %", "Elo", "Elo@half");
+    let mut s = format!("{:<22} {:>7} {:>14} {:>7} {:>7} {:>9}\n", "bot", "teams", "place ±95%", "1st %", "Elo", "Elo@half");
     for x in v {
         s += &format!("{:<22} {:>7} {:>8.3} ±{:.3} {:>6.1}% {:>7.0} {:>9.0}\n",
             x.name, x.teams, x.mean_place, x.ci95, 100.0 * x.firsts as f64 / x.teams.max(1) as f64, x.elo, x.elo_half);
