@@ -2334,4 +2334,8 @@ Steps after a patch:
     better in 27, user in 39 of 182); corr 0.61.
   - Default network → expert1. Next: realturns with expert1, the four-cell pilot, an honest
     expert round.
-
+- 2026-12-21 (e82a058, after astra_004): expert groups get per-board labels (`reals`
+  realizations per candidate, all seats interleaved; `train labels=board`), card-based
+  swaps with `swap_hit`, a `dup` divergence check, ± labels in arena tables, and a test
+  that choices ignore opponents' unseen purchases. 203 tests pass. Running: expert1 fine vs
+  coarse; partner matrix (e1/e3 with partners e1, e3, gen4).

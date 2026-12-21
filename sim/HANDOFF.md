@@ -235,7 +235,7 @@ Latest (expert3 fine + carry + effect 3):
 5. Hand-tuned scripted values (`spell_value`, `activate_value`, flat constants) don't
    scale with late-game stats; Ball of Minions was one such case, now fixed.
 
-## 8. Running and next steps (updated 2026-12-20, evening)
+## 8. Running and next steps (updated 2026-12-21)
 
 - Public repo: https://github.com/NeedACookie/bg-duos-selfplay (code, docs, networks; no
   personal data or client files; see `.gitignore`). The old full history is the local
@@ -264,6 +264,20 @@ Latest (expert3 fine + carry + effect 3):
     mean +0.020; 6–9 bot 14 / user 19, +0.014; 10+ bot 5 / user 18, −0.090; all 27 / 39,
     −0.013; corr 0.61. (With the leak: 6–9 was +0.066, 10+ −0.079.) The user's late game
     remains the clearest gap. Not rerun with expert1 yet.
+- After astra_004 (commit e82a058, 203 tests pass):
+  - Expert groups now carry per-board labels: each candidate is realized `reals` times
+    (default 8) with all seats interleaved (`expert::realize`); `bx`/`by` hold each
+    realized board's features and its own mean; `expert train labels=board` trains on
+    them (grouped by position). `labels=group` is the old target.
+  - Swaps are card-based (`Swap{at, kind, card}`): the favourite's step `at` is replaced
+    by buying/selling that card if present; `swap_hit` records whether it executed, and
+    unexecuted swaps are dropped.
+  - `dup`: plan pairs that look identical under the planning seed are re-run on 2 more
+    seeds; `dup = [checked, diverged]`.
+  - Arena tables label ± as 95% (main) and one SE (paired).
+  - Test `honest_choices_ignore_opponents_unseen_purchases`.
+- Running (2026-12-21): expert1 fine vs coarse (`versus_e1_fine_coarse.log`); partner
+  matrix e1 vs e3 with partner e1 / e3 / gen4 (`versus_matrix_partner_*.log`).
 - Next (discuss with Astra at this milestone):
   1. realturns with expert1.
   2. The four-cell pilot (N₀, N₁, R₀, R₁ on fresh seeds; 20–30 late positions, then ~100)
