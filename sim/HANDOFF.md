@@ -276,8 +276,20 @@ Latest (expert3 fine + carry + effect 3):
     seeds; `dup = [checked, diverged]`.
   - Arena tables label ± as 95% (main) and one SE (paired).
   - Test `honest_choices_ignore_opponents_unseen_purchases`.
-- Running (2026-12-21): expert1 fine vs coarse (`versus_e1_fine_coarse.log`); partner
-  matrix e1 vs e3 with partner e1 / e3 / gen4 (`versus_matrix_partner_*.log`).
+- **Fine vs coarse, honest (2026-12-21, measured, 20,000 lobbies,
+  `versus_e1_fine_coarse.log`):** expert1 fine 2.139, expert1 coarse 2.444, curve 2.918;
+  fine − coarse = **−0.330 ± 0.011** SE. Equal lobbies only; equal compute not measured.
+  Fine stays the reference policy (my judgement).
+- **Partner matrix (measured, 20,000 lobbies each, one entrant seat + fixed partner,
+  `versus_matrix_partner_*.log`):** place of e1 seat / e3 seat: partner e1 2.361 / 2.387
+  (e1 − e3 = −0.029 ± 0.012), partner e3 2.378 / 2.390 (−0.008 ± 0.012), partner gen4
+  2.368 / 2.383 (−0.017 ± 0.012). Matching interaction (1+1 − 3+1) − (1+3 − 3+3) =
+  −0.021 ± ~0.017: not significant. expert1 is a slightly better individual seat; the
+  self-pair gap (−0.064) may partly be coordination between copies (weak evidence).
+- Four-cell pilot (`examples/pilot`, src/pilot.rs, commit d75ed9f): swaps now cover
+  spell targets, Refresh, Activate, Magnetize, hero powers and ending the turn early
+  (`expert::sig`); the collector keeps Buy/Sell/Pass (`original_kind`). Running:
+  `pilot games=25` (A 8×8, A' 8×8, B 16×16, rounds 8–11) → `pilot_25.log`.
 - Next (discuss with Astra at this milestone):
   1. realturns with expert1.
   2. The four-cell pilot (N₀, N₁, R₀, R₁ on fresh seeds; 20–30 late positions, then ~100)

@@ -1,0 +1,11 @@
+20000 Duos lobbies in 1950s
+
+bot                      teams     place ±95%   1st %     Elo  Elo@half
+expert1 fine             26716    2.139 ±0.013   37.6%    1587      1573
+expert1                  26609    2.444 ±0.013   24.4%    1465      1504
+curve                    26675    2.918 ±0.013   13.0%    1448      1423
+
+paired (per lobby, a − b; negative = a better; ± is one SE over the lobbies with both):
+  expert1 fine                 vs expert1                      -0.330 ±0.011 SE  (20000 lobbies)
+  expert1 fine                 vs curve                        -0.833 ±0.011 SE  (20000 lobbies)
+  expert1                      vs curve                        -0.503 ±0.011 SE  (20000 lobbies)

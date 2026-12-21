@@ -2339,3 +2339,7 @@ Steps after a patch:
   swaps with `swap_hit`, a `dup` divergence check, ± labels in arena tables, and a test
   that choices ignore opponents' unseen purchases. 203 tests pass. Running: expert1 fine vs
   coarse; partner matrix (e1/e3 with partners e1, e3, gen4).
+- 2026-12-21 results (measured, 20,000 lobbies): expert1 fine − coarse = −0.330 ± 0.011;
+  partner matrix e1 vs e3 seat: −0.029 (partner e1), −0.008 (e3), −0.017 (gen4), each
+  ± 0.012; matching interaction not significant. Pilot code (d75ed9f): wider swap kinds,
+  `examples/pilot`; 204 tests pass.

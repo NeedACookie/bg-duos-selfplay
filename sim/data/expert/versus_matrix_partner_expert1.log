@@ -1,0 +1,11 @@
+20000 Duos lobbies in 4385s; every team = entrant + partner expert1 fine
+
+bot                      teams     place ±95%   1st %     Elo  Elo@half
+expert1 fine             26562    2.361 ±0.013   30.0%    1542      1536
+expert3 fine             26706    2.387 ±0.013   28.4%    1528      1522
+curve                    26732    2.750 ±0.013   16.7%    1430      1442
+
+paired (per lobby, a − b; negative = a better; ± is one SE over the lobbies with both):
+  expert1 fine                 vs expert3 fine                 -0.029 ±0.012 SE  (20000 lobbies)
+  expert1 fine                 vs curve                        -0.414 ±0.012 SE  (20000 lobbies)
+  expert3 fine                 vs curve                        -0.385 ±0.011 SE  (20000 lobbies)
