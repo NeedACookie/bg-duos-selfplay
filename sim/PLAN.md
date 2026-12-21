@@ -2343,3 +2343,6 @@ Steps after a patch:
   partner matrix e1 vs e3 seat: −0.029 (partner e1), −0.008 (e3), −0.017 (gen4), each
   ± 0.012; matching interaction not significant. Pilot code (d75ed9f): wider swap kinds,
   `examples/pilot`; 204 tests pass.
+- 2026-12-21 pilot (94 late positions, measured): no cell differs (all |d| ≤ 0.015 ± 0.02
+  places); rollout picks unstable between batches (21/94 equal). One-step swaps on random
+  positions don't matter much; next target the user's real late turns and multi-step lines.

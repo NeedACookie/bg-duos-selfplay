@@ -1,8 +1,9 @@
 //! The four-cell pilot (src/pilot.rs).
 //!     cargo run --release --example pilot -- [games=25] [cands=8] [swaps0=8] [swaps1=16]
-//!         [a=8x8] [b=16x16] [stab=1] [min_turn=15] [max_turn=21] [eps=0.1] [seed=1]
+//!         [a=8x8] [b=16x16] [stab=1] [min_turn=8] [max_turn=12] [eps=0.1] [seed=1]
 //!         [net=<network.json>]
-//! Turns are game turns (round r = turn 2r-1), so min_turn=15 = round 8.
+//! Turns are engine turns = rounds. Decided positions (all candidates equal on batch A)
+//! are skipped.
 use bgsim::nn::Mlp;
 use bgsim::pilot::{mean_se, run, Pilot, PilotRow};
 use bgsim::{features, CardDb};
@@ -24,7 +25,7 @@ fn main() {
     let c = Pilot {
         duos: true, cands: num("cands", 8.0) as usize, swaps0: num("swaps0", 8.0) as usize,
         swaps1: num("swaps1", 16.0) as usize, a: batch("a", (8, 8)), b: batch("b", (16, 16)),
-        stab: num("stab", 1.0) != 0.0, min_turn: num("min_turn", 15.0) as u32, max_turn: num("max_turn", 21.0) as u32,
+        stab: num("stab", 1.0) != 0.0, min_turn: num("min_turn", 8.0) as u32, max_turn: num("max_turn", 12.0) as u32,
         eps: num("eps", 0.1) as f32, seed: num("seed", 1.0) as u64,
     };
     let games = num("games", 25.0) as u64;

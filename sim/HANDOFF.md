@@ -288,8 +288,25 @@ Latest (expert3 fine + carry + effect 3):
   self-pair gap (−0.064) may partly be coordination between copies (weak evidence).
 - Four-cell pilot (`examples/pilot`, src/pilot.rs, commit d75ed9f): swaps now cover
   spell targets, Refresh, Activate, Magnetize, hero powers and ending the turn early
-  (`expert::sig`); the collector keeps Buy/Sell/Pass (`original_kind`). Running:
-  `pilot games=25` (A 8×8, A' 8×8, B 16×16, rounds 8–11) → `pilot_25.log`.
+  (`expert::sig`); the collector keeps Buy/Sell/Pass (`original_kind`). Engine turns are
+  rounds (a first run with min_turn=15 meant round 15: `pilot_25.log`, discard). Decided
+  positions (all candidates equal on batch A) are skipped.
+- **Pilot result (2026-12-21, measured, `pilot_100.log`: 94 positions, rounds 8–12,
+  expert1, |O| ≈ 16, |E| ≈ 32, A = A' = 8×8, B = 16×16; per-position paired, SE over
+  positions):** R0 − N0 +0.001 ± 0.010; N1 − N0 +0.009 ± 0.009; R1 − R0 −0.008 ± 0.016;
+  R1 − N1 −0.015 ± 0.020; N0 − F +0.009 ± 0.017; R1 − F +0.003 ± 0.016. Selection is
+  unstable: the R pick is the same on A and A' in 21/94 (O) and 15/94 (E) positions,
+  and the A' pick is no worse (R1' − R1 −0.014 ± 0.009). Picks outside O: R1 37/94
+  (Magnetize 15, spell 6, end turn 6, Activate 4, hero powers 6), N1 55/94; swaps
+  executed in 99% of B realizations.
+  - Reading (my judgement): on random late self-play positions, which first decision is
+    taken among these candidates is worth less than ~0.03 places (2 SE); 64 play-outs
+    can't tell the candidates apart, so rollout selection there is noise, and neither
+    the wider set nor rollouts beat the network or the fine bot. This does not explain
+    the user's late-game edge: that may sit in specific positions (generator lines,
+    multi-step plans) rather than one swapped step on an average position.
+  - Next: pilot on the user's real late turns where they beat the bot (first point of
+    divergence), and multi-step candidates (two changed steps / keep-generator lines).
 - Next (discuss with Astra at this milestone):
   1. realturns with expert1.
   2. The four-cell pilot (N₀, N₁, R₀, R₁ on fresh seeds; 20–30 late positions, then ~100)

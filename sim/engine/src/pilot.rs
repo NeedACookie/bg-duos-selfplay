@@ -15,6 +15,7 @@
 //! from before the decision with all seats interleaved). With `stab`, R is selected again
 //! on a second batch A' to see whether the choice is stable.
 //!
+//! Turns are engine turns = rounds (one shop phase and one combat).
 //! Places are 1..=teams (lower is better); differences are per position, summarized with
 //! the SE across positions.
 
@@ -109,7 +110,7 @@ fn argmin(v: &[f32]) -> usize {
 }
 
 /// One pilot row from self-play game `i` (None if 8 draws found no living seat at the turn,
-/// or fewer than 2 candidates).
+/// fewer than 2 candidates, or the position is decided: all candidates equal on batch A).
 pub fn row(db: &CardDb, net: &Arc<Mlp>, c: &Pilot, i: u64) -> Option<PilotRow> {
     let pc = Collect {
         duos: c.duos, cands: c.cands, swaps: 0, n: 1, reals: 1, eps: c.eps, min_turn: c.min_turn,
@@ -136,12 +137,16 @@ pub fn row(db: &CardDb, net: &Arc<Mlp>, c: &Pilot, i: u64) -> Option<PilotRow> {
     let nv: Vec<f32> = e.iter().map(|(_, g)| net.predict(&features::encode(g, seat, 2))).collect();
     let n0 = argmin(&nv[..n_o]);
     let n1 = argmin(&nv);
-    let sel = |base: u64| -> (usize, usize) {
+    let sel = |base: u64| -> (usize, usize, f32) {
         let v: Vec<f32> = pols.iter().map(|&q| score(&p, seat, q, net, c.a, base).0).collect();
-        (argmin(&v[..n_o]), argmin(&v))
+        let spread = v.iter().cloned().fold(f32::MIN, f32::max) - v.iter().cloned().fold(f32::MAX, f32::min);
+        (argmin(&v[..n_o]), argmin(&v), spread)
     };
-    let (r0, r1) = sel(mix(gs, 0xA));
-    let stab = c.stab.then(|| sel(mix(gs, 0xA2)));
+    let (r0, r1, spread) = sel(mix(gs, 0xA));
+    if spread <= 0.0 {
+        return None; // decided: every candidate ends in the same place on batch A
+    }
+    let stab = c.stab.then(|| { let (a, b, _) = sel(mix(gs, 0xA2)); (a, b) });
     // batch B: each distinct pick once
     let b = mix(gs, 0xB);
     let mut cache: Vec<(usize, (f32, f32))> = Vec::new();
